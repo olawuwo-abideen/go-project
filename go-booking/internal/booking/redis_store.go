@@ -150,6 +150,11 @@ func (s *RedisStore) getSession(ctx context.Context, sessionID string, userID st
 		return Booking{}, "", err
 	}
 
+	// NEW: only the user who held the seat can confirm or release it
+	if session.UserID != userID {
+		return Booking{}, "", ErrNotOwner
+	}
+
 	return session, sk, nil
 }
 
