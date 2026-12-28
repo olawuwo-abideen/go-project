@@ -7,15 +7,21 @@ import (
 
 	"github.com/olawuwo-abideen/go-project/go-auth/controllers"
 	"github.com/olawuwo-abideen/go-project/go-auth/initializers"
+	"github.com/olawuwo-abideen/go-project/go-auth/middleware"
 
 	_ "github.com/olawuwo-abideen/go-project/go-auth/docs"
 )
 
-// @title Go CRUD API
+// @title Go Auth API
 // @version 1.0
-// @description Simple CRUD API using Gin and GORM
+// @description Signup, login and JWT authentication using Gin and GORM
 // @host localhost:3000
 // @BasePath /
+
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Type "Bearer" then a space, then your token
 
 func init() {
 	initializers.LoadEnvVariables()
@@ -30,6 +36,7 @@ func main() {
 	// Routes
 	r.POST("/signup", controllers.Signup)
 	r.POST("/login", controllers.Login)
+	r.GET("/validate", middleware.RequireAuth, controllers.Validate)
 
 	// Swagger route
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
