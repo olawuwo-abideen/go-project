@@ -14,7 +14,7 @@ Before running the project, ensure you have the following installed:
 
 ```bash
 git clone <repository-url>
-cd gocrud
+cd go-crud
 ```
 
 ## 2. Install Dependencies
@@ -31,8 +31,6 @@ Synchronise dependencies:
 go mod tidy
 ```
 
-
-
 ## 3. Configure Environment Variables
 
 Create a `.env` file in the project's root directory:
@@ -47,6 +45,7 @@ Add the following configuration:
 PORT=3000
 DB_URL="root:password@tcp(localhost:3306)/gocrud?parseTime=True"
 ```
+
 ## 4. Run migration
 
 Start the API locally:
@@ -63,9 +62,6 @@ Start the API locally:
 ```bash
 go run .
 ```
-
-
-
 
 The API will be available at:
 
