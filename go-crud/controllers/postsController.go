@@ -92,7 +92,7 @@ func PostsShow(c *gin.Context) {
 	id := c.Param("id")
 	var post models.Post
 
-	if err := initializers.DB.First(&post, id).Error; err != nil {
+	if err := initializers.DB.First(&post, "id = ?", id).Error; err != nil {
 		c.JSON(404, gin.H{
 			"success": false,
 			"error":   "Post not found",
@@ -130,7 +130,7 @@ func PostsUpdate(c *gin.Context) {
 	}
 
 	var post models.Post
-	if err := initializers.DB.First(&post, id).Error; err != nil {
+	if err := initializers.DB.First(&post, "id = ?", id).Error; err != nil {
 		c.JSON(404, gin.H{
 			"success": false,
 			"error":   "Post not found",
