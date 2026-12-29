@@ -18,6 +18,7 @@ import (
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/docs" // This is required to generate swagger docs
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/auth"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/env"
+	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/images"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/mailer"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/ratelimiter"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/store"
@@ -33,6 +34,7 @@ type application struct {
 	mailer        mailer.Client
 	authenticator auth.Authenticator
 	rateLimiter   ratelimiter.Limiter
+	images        images.Storage // nil when S3 is not set up
 }
 
 type config struct {
@@ -45,6 +47,7 @@ type config struct {
 	auth        authConfig
 	redisCfg    redisConfig
 	rateLimiter ratelimiter.Config
+	s3Bucket    string
 }
 
 type redisConfig struct {
@@ -101,7 +104,7 @@ func (app *application) mount() http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{env.GetString("CORS_ALLOWED_ORIGIN", "http://localhost:5174")},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
 		ExposedHeaders:   []string{"Link"},
 		AllowCredentials: false,
@@ -152,6 +155,22 @@ func (app *application) mount() http.Handler {
 		r.Route("/users", func(r chi.Router) {
 			r.Put("/activate/{token}", app.activateUserHandler)
 
+			// The logged-in user's own account
+			r.Route("/me", func(r chi.Router) {
+				r.Use(app.AuthTokenMiddleware)
+
+				r.Get("/", app.getCurrentUserProfileHandler)
+				r.Patch("/", app.updateCurrentUserProfileHandler)
+				r.Put("/profile-image", app.updateProfileImageHandler)
+
+				r.Post("/enable-2fa", app.enableTwoFactorHandler)
+				r.Post("/confirm-2fa", app.confirmTwoFactorHandler)
+				r.Post("/disable-2fa", app.disableTwoFactorHandler)
+
+				r.Post("/delete-account", app.requestAccountDeletionHandler)
+				r.Post("/delete-account/confirm", app.confirmAccountDeletionHandler)
+			})
+
 			r.Route("/{userID}", func(r chi.Router) {
 				r.Use(app.AuthTokenMiddleware)
 
@@ -170,6 +189,14 @@ func (app *application) mount() http.Handler {
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/signup", app.registerUserHandler)
 			r.Post("/login", app.createTokenHandler)
+			r.Post("/verify-otp", app.verifyOTPHandler)
+			r.Post("/verify-email", app.verifyEmailHandler)
+			r.Post("/resend-verification-email", app.resendVerificationEmailHandler)
+			r.Post("/forget-password", app.forgetPasswordHandler)
+			r.Post("/reset-password", app.resetPasswordHandler)
+
+			// Needs a login token
+			r.With(app.AuthTokenMiddleware).Post("/logout", app.logoutHandler)
 		})
 	})
 

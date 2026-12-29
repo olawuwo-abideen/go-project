@@ -1,5 +1,13 @@
 basePath: /v1
 definitions:
+  main.ConfirmTwoFactorPayload:
+    properties:
+      code:
+        example: "123456"
+        type: string
+    required:
+    - code
+    type: object
   main.CreatePostPayload:
     properties:
       content:
@@ -19,15 +27,120 @@ definitions:
   main.CreateUserTokenPayload:
     properties:
       email:
+        example: john@example.com
         maxLength: 255
         type: string
       password:
+        example: password123
         maxLength: 72
         minLength: 3
         type: string
     required:
     - email
     - password
+    type: object
+  main.DeleteAccountPayload:
+    properties:
+      code:
+        example: "123456"
+        type: string
+    required:
+    - code
+    type: object
+  main.DisableTwoFactorPayload:
+    properties:
+      code:
+        example: "123456"
+        type: string
+      password:
+        example: password123
+        maxLength: 72
+        type: string
+    required:
+    - code
+    - password
+    type: object
+  main.EmailPayload:
+    properties:
+      email:
+        example: john@example.com
+        maxLength: 255
+        type: string
+    required:
+    - email
+    type: object
+  main.EnableTwoFactorPayload:
+    properties:
+      password:
+        example: password123
+        maxLength: 72
+        type: string
+    required:
+    - password
+    type: object
+  main.EnableTwoFactorResponse:
+    properties:
+      message:
+        type: string
+      qr_code:
+        type: string
+      secret:
+        type: string
+    type: object
+  main.LoginResponse:
+    properties:
+      token:
+        type: string
+      two_factor_required:
+        type: boolean
+      two_factor_token:
+        type: string
+    type: object
+  main.ProfileResponse:
+    properties:
+      bio:
+        type: string
+      created_at:
+        type: string
+      dob:
+        type: string
+      email:
+        type: string
+      firstname:
+        type: string
+      id:
+        type: integer
+      lastname:
+        type: string
+      profile_image_url:
+        type: string
+      two_factor_enabled:
+        type: boolean
+      updated_at:
+        type: string
+      username:
+        type: string
+      uuid:
+        type: string
+    type: object
+  main.PublicProfileResponse:
+    properties:
+      bio:
+        type: string
+      created_at:
+        type: string
+      firstname:
+        type: string
+      id:
+        type: integer
+      lastname:
+        type: string
+      profile_image_url:
+        type: string
+      username:
+        type: string
+      uuid:
+        type: string
     type: object
   main.RegisterUserPayload:
     properties:
@@ -67,6 +180,20 @@ definitions:
     - password
     - username
     type: object
+  main.ResetPasswordPayload:
+    properties:
+      password:
+        example: newpassword123
+        maxLength: 72
+        minLength: 8
+        type: string
+      token:
+        maxLength: 100
+        type: string
+    required:
+    - password
+    - token
+    type: object
   main.UpdatePostPayload:
     properties:
       content:
@@ -76,36 +203,49 @@ definitions:
         maxLength: 100
         type: string
     type: object
-  main.UserWithToken:
+  main.UpdateProfilePayload:
     properties:
       bio:
-        type: string
-      created_at:
+        example: Go developer
+        maxLength: 500
         type: string
       dob:
-        type: string
-      email:
+        example: "2000-01-31"
         type: string
       firstname:
+        example: John
+        maxLength: 100
+        minLength: 1
         type: string
-      id:
-        type: integer
-      is_active:
-        type: boolean
       lastname:
-        type: string
-      role:
-        $ref: '#/definitions/store.Role'
-      role_id:
-        type: integer
-      token:
-        type: string
-      updated_at:
+        example: Doe
+        maxLength: 100
+        minLength: 1
         type: string
       username:
+        example: johndoe
+        maxLength: 100
+        minLength: 1
         type: string
-      uuid:
+    type: object
+  main.VerifyEmailPayload:
+    properties:
+      token:
+        maxLength: 100
         type: string
+    required:
+    - token
+    type: object
+  main.VerifyOTPPayload:
+    properties:
+      code:
+        example: "123456"
+        type: string
+      two_factor_token:
+        type: string
+    required:
+    - code
+    - two_factor_token
     type: object
   store.Comment:
     properties:
@@ -207,6 +347,9 @@ definitions:
         type: boolean
       lastname:
         type: string
+      profile_image:
+        description: ProfileImage is the name of the file in S3, not a link
+        type: string
       role:
         $ref: '#/definitions/store.Role'
       role_id:
@@ -223,18 +366,50 @@ info:
     email: support@swagger.io
     name: API Support
     url: http://www.swagger.io/support
-  description: API for SocialMedia, a social network for gohpers
+  description: API for SocialMedia, a social network for gophers
   license:
     name: Apache 2.0
     url: http://www.apache.org/licenses/LICENSE-2.0.html
   termsOfService: http://swagger.io/terms/
   title: SocialMedia API
 paths:
+  /auth/forget-password:
+    post:
+      consumes:
+      - application/json
+      description: Sends a password reset email. The answer is the same whether or
+        not the account exists.
+      parameters:
+      - description: Email address
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.EmailPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      summary: Ask for a password reset
+      tags:
+      - Auth
   /auth/login:
     post:
       consumes:
       - application/json
-      description: Creates a token for a user
+      description: 'Returns a token. If 2FA is on, it returns a two_factor_token instead:
+        send that to /auth/verify-otp with the code.'
       parameters:
       - description: User credentials
         in: body
@@ -246,9 +421,13 @@ paths:
       - application/json
       responses:
         "200":
-          description: Token
+          description: 2FA code needed
           schema:
-            type: string
+            $ref: '#/definitions/main.LoginResponse'
+        "201":
+          description: Logged in
+          schema:
+            $ref: '#/definitions/main.LoginResponse'
         "400":
           description: Bad Request
           schema: {}
@@ -259,6 +438,85 @@ paths:
           description: Internal Server Error
           schema: {}
       summary: User login
+      tags:
+      - Auth
+  /auth/logout:
+    post:
+      description: Logs out the current device. Its token stops working straight away.
+      responses:
+        "204":
+          description: Logged out
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Log out
+      tags:
+      - Auth
+  /auth/resend-verification-email:
+    post:
+      consumes:
+      - application/json
+      description: Sends a new verification email. The answer is the same whether
+        or not the account exists.
+      parameters:
+      - description: Email address
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.EmailPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      summary: Resend the verification email
+      tags:
+      - Auth
+  /auth/reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Sets a new password using the token from the email, and logs out
+        every device
+      parameters:
+      - description: Token and new password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.ResetPasswordPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      summary: Reset a password
       tags:
       - Auth
   /auth/signup:
@@ -279,7 +537,7 @@ paths:
         "201":
           description: User registered
           schema:
-            $ref: '#/definitions/main.UserWithToken'
+            $ref: '#/definitions/store.User'
         "400":
           description: Bad Request
           schema: {}
@@ -287,6 +545,71 @@ paths:
           description: Internal Server Error
           schema: {}
       summary: Registers a user
+      tags:
+      - Auth
+  /auth/verify-email:
+    post:
+      consumes:
+      - application/json
+      description: Activates an account using the token from the verification email
+      parameters:
+      - description: Token from the email
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.VerifyEmailPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      summary: Verify an email address
+      tags:
+      - Auth
+  /auth/verify-otp:
+    post:
+      consumes:
+      - application/json
+      description: Step 2 of login when 2FA is on. Send the two_factor_token from
+        login and the code from the authenticator app.
+      parameters:
+      - description: Token from login, and the 6-digit code
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.VerifyOTPPayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/main.LoginResponse'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Wrong code, or the token has expired
+          schema: {}
+        "429":
+          description: Too many wrong codes
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      summary: Finish logging in with 2FA
       tags:
       - Auth
   /health:
@@ -436,7 +759,7 @@ paths:
     get:
       consumes:
       - application/json
-      description: Fetches a user profile by ID
+      description: Fetches another user's public profile by ID
       parameters:
       - description: User ID
         in: path
@@ -449,7 +772,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/store.User'
+            $ref: '#/definitions/main.PublicProfileResponse'
         "400":
           description: Bad Request
           schema: {}
@@ -601,8 +924,289 @@ paths:
       summary: Fetches the user feed
       tags:
       - Feed
+  /users/me:
+    get:
+      description: Returns the profile of the logged-in user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ProfileResponse'
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get my profile
+      tags:
+      - Profile
+    patch:
+      consumes:
+      - application/json
+      description: Changes only the fields you send
+      parameters:
+      - description: Fields to change
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.UpdateProfilePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ProfileResponse'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "409":
+          description: Username already taken
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Update my profile
+      tags:
+      - Profile
+  /users/me/confirm-2fa:
+    post:
+      consumes:
+      - application/json
+      description: Step 2 of 2. Turns 2FA on once the authenticator app shows the
+        right code.
+      parameters:
+      - description: Code from the authenticator app
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.ConfirmTwoFactorPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "409":
+          description: 2FA is already on
+          schema: {}
+        "429":
+          description: Too many wrong codes
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Confirm 2FA
+      tags:
+      - Profile
+  /users/me/delete-account:
+    post:
+      description: Step 1 of 2. Emails a 6-digit code. Nothing is deleted yet.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema: {}
+        "429":
+          description: A code was sent in the last minute
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Ask to delete my account
+      tags:
+      - Profile
+  /users/me/delete-account/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Step 2 of 2. Deletes the account and everything in it. This can't
+        be undone.
+      parameters:
+      - description: Code from the email
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.DeleteAccountPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Delete my account
+      tags:
+      - Profile
+  /users/me/disable-2fa:
+    post:
+      consumes:
+      - application/json
+      description: Needs both the password and a code from the authenticator app
+      parameters:
+      - description: Password and code
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.DisableTwoFactorPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "403":
+          description: Wrong password
+          schema: {}
+        "409":
+          description: 2FA is not on
+          schema: {}
+        "429":
+          description: Too many wrong codes
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Turn off 2FA
+      tags:
+      - Profile
+  /users/me/enable-2fa:
+    post:
+      consumes:
+      - application/json
+      description: Step 1 of 2. Returns a QR code to scan with an authenticator app.
+        2FA is not on yet.
+      parameters:
+      - description: Your password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.EnableTwoFactorPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.EnableTwoFactorResponse'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "403":
+          description: Wrong password
+          schema: {}
+        "409":
+          description: 2FA is already on
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Turn on 2FA
+      tags:
+      - Profile
+  /users/me/profile-image:
+    put:
+      consumes:
+      - multipart/form-data
+      description: Uploads a JPEG, PNG or WebP image of up to 5 MB and replaces the
+        old one
+      parameters:
+      - description: Profile image
+        in: formData
+        name: image
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ProfileResponse'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+        "503":
+          description: S3 is not set up
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Update my profile image
+      tags:
+      - Profile
 securityDefinitions:
   ApiKeyAuth:
+    description: Type "Bearer" then a space, then your token
     in: header
     name: Authorization
     type: apiKey

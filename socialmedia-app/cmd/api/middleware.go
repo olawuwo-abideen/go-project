@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,6 +12,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/store"
 )
+
+type sessionKey string
+
+const sessionCtx sessionKey = "session"
 
 func (app *application) AuthTokenMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +48,23 @@ func (app *application) AuthTokenMiddleware(next http.Handler) http.Handler {
 
 		ctx := r.Context()
 
+		// a logged-out session is no longer in the database
+		sessionID, _ := claims["jti"].(string)
+		if sessionID == "" {
+			app.unauthorizedErrorResponse(w, r, fmt.Errorf("token has no session"))
+			return
+		}
+
+		valid, err := app.store.Sessions.IsValid(ctx, sessionID, userID)
+		if err != nil {
+			app.internalServerError(w, r, err)
+			return
+		}
+		if !valid {
+			app.unauthorizedErrorResponse(w, r, fmt.Errorf("session has ended"))
+			return
+		}
+
 		user, err := app.getUser(ctx, userID)
 		if err != nil {
 			app.unauthorizedErrorResponse(w, r, err)
@@ -50,6 +72,7 @@ func (app *application) AuthTokenMiddleware(next http.Handler) http.Handler {
 		}
 
 		ctx = context.WithValue(ctx, userCtx, user)
+		ctx = context.WithValue(ctx, sessionCtx, sessionID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -154,7 +177,14 @@ func (app *application) getUser(ctx context.Context, userID int64) (*store.User,
 func (app *application) RateLimiterMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if app.config.rateLimiter.Enabled {
-			if allow, retryAfter := app.rateLimiter.Allow(r.RemoteAddr); !allow {
+			// RemoteAddr looks like "1.2.3.4:51234". Drop the port, so we count
+			// the person and not each connection they open.
+			ip, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				ip = r.RemoteAddr // there was no port
+			}
+
+			if allow, retryAfter := app.rateLimiter.Allow(ip); !allow {
 				app.rateLimitExceededResponse(w, r, retryAfter.String())
 				return
 			}

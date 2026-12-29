@@ -28,14 +28,39 @@ type Storage struct {
 		CreateAndInvite(ctx context.Context, user *User, token string, exp time.Duration) error
 		Activate(context.Context, string) error
 		Delete(context.Context, int64) error
+		RenewInvitation(ctx context.Context, email, hashedToken string, exp time.Duration) (*User, error)
+		CreatePasswordReset(ctx context.Context, email, hashedToken string, exp time.Duration) (*User, error)
+		ResetPassword(ctx context.Context, token, newPassword string) error
+	}
+	Sessions interface {
+		Create(ctx context.Context, sessionID string, userID int64, exp time.Duration) error
+		IsValid(ctx context.Context, sessionID string, userID int64) (bool, error)
+		Delete(ctx context.Context, sessionID string) error
+	}
+	Profiles interface {
+		Get(ctx context.Context, userID int64) (*Profile, error)
+		Update(ctx context.Context, userID int64, update ProfileUpdate) error
+		SetImage(ctx context.Context, userID int64, key string) (oldKey string, err error)
+		SaveDeletionCode(ctx context.Context, userID int64, code string, exp time.Duration) error
+		CancelDeletionCode(ctx context.Context, userID int64) error
+		DeleteAccount(ctx context.Context, userID int64, code string) (imageKey string, err error)
+	}
+	TwoFactor interface {
+		IsEnabled(ctx context.Context, userID int64) (bool, error)
+		SaveSecret(ctx context.Context, userID int64, secret string) error
+		Enable(ctx context.Context, userID int64) error
+		Disable(ctx context.Context, userID int64) error
+		StartAttempt(ctx context.Context, userID int64) (secret string, err error)
+		FinishAttempt(ctx context.Context, userID, step int64) error
 	}
 	Comments interface {
 		Create(context.Context, *Comment) error
 		GetByPostID(context.Context, int64) ([]Comment, error)
 	}
 	Followers interface {
-		Follow(ctx context.Context, userID, followerID int64) error
-		Unfollow(ctx context.Context, followerID, userID int64) error
+		// followedID is the other person, userID is the logged-in user
+		Follow(ctx context.Context, followedID, userID int64) error
+		Unfollow(ctx context.Context, followedID, userID int64) error
 	}
 	Roles interface {
 		GetByName(context.Context, string) (*Role, error)
@@ -46,6 +71,9 @@ func NewStorage(db *sql.DB) Storage {
 	return Storage{
 		Posts:     &PostStore{db},
 		Users:     &UserStore{db},
+		Sessions:  &SessionStore{db},
+		Profiles:  &ProfileStore{db},
+		TwoFactor: &TwoFactorStore{db},
 		Comments:  &CommentStore{db},
 		Followers: &FollowerStore{db},
 		Roles:     &RoleStore{db},

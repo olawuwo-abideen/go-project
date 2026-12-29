@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"expvar"
 	"runtime"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/auth"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/db"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/env"
+	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/images"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/mailer"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/ratelimiter"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/store"
@@ -21,7 +23,7 @@ import (
 const version = "1.1.0"
 
 //	@title			SocialMedia API
-//	@description	API for SocialMedia, a social network for gohpers
+//	@description	API for SocialMedia, a social network for gophers
 //	@termsOfService	http://swagger.io/terms/
 
 //	@contact.name	API Support
@@ -36,7 +38,7 @@ const version = "1.1.0"
 // @securityDefinitions.apikey	ApiKeyAuth
 // @in							header
 // @name						Authorization
-// @description
+// @description					Type "Bearer" then a space, then your token
 func main() {
 	_ = godotenv.Load()
 	cfg := config{
@@ -82,6 +84,7 @@ func main() {
 			TimeFrame:            time.Second * 5,
 			Enabled:              env.GetBool("RATE_LIMITER_ENABLED", true),
 		},
+		s3Bucket: env.GetString("S3_BUCKET", ""),
 	}
 
 	// Logger
@@ -118,10 +121,26 @@ func main() {
 	)
 
 	// Mailer
-	// mailer := mailer.NewSendgrid(cfg.mail.sendGrid.apiKey, cfg.mail.fromEmail)
-	mailtrap, err := mailer.NewMailTrapClient(cfg.mail.mailTrap.apiKey, cfg.mail.fromEmail)
-	if err != nil {
-		logger.Fatal(err)
+	// In development, emails are printed in the terminal instead of sent
+	var mailClient mailer.Client = mailer.LogClient{}
+	if cfg.env == "production" {
+		// To use SendGrid instead:
+		// mailClient = mailer.NewSendgrid(cfg.mail.sendGrid.apiKey, cfg.mail.fromEmail)
+		mailClient, err = mailer.NewMailTrapClient(cfg.mail.mailTrap.apiKey, cfg.mail.fromEmail)
+		if err != nil {
+			logger.Fatal(err)
+		}
+	}
+
+	// Image storage
+	var imageStorage images.Storage
+	if cfg.s3Bucket != "" {
+		imageStorage, err = images.NewS3Storage(context.Background(), cfg.s3Bucket)
+		if err != nil {
+			logger.Fatal(err)
+		}
+	} else {
+		logger.Warn("S3_BUCKET is not set, so profile image uploads are off")
 	}
 
 	// Authenticator
@@ -139,9 +158,10 @@ func main() {
 		store:         store,
 		cacheStorage:  cacheStorage,
 		logger:        logger,
-		mailer:        mailtrap,
+		mailer:        mailClient,
 		authenticator: jwtAuthenticator,
 		rateLimiter:   rateLimiter,
+		images:        imageStorage,
 	}
 
 	// Metrics collected
@@ -155,5 +175,7 @@ func main() {
 
 	mux := app.mount()
 
-	logger.Fatal(app.run(mux))
+	if err := app.run(mux); err != nil {
+		logger.Fatal(err)
+	}
 }

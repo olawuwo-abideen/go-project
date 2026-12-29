@@ -8,11 +8,12 @@ import (
 
 func NewMockStore() Storage {
 	return Storage{
-		Users: &MockUserStore{},
+		Users:    &MockUserStore{},
+		Sessions: &MockSessionStore{},
 	}
 }
 
-type MockUserStore struct {}
+type MockUserStore struct{}
 
 func (m *MockUserStore) Create(ctx context.Context, tx *sql.Tx, u *User) error {
 	return nil
@@ -35,5 +36,31 @@ func (m *MockUserStore) Activate(ctx context.Context, t string) error {
 }
 
 func (m *MockUserStore) Delete(ctx context.Context, id int64) error {
+	return nil
+}
+
+func (m *MockUserStore) RenewInvitation(ctx context.Context, email, hashedToken string, exp time.Duration) (*User, error) {
+	return &User{}, nil
+}
+
+func (m *MockUserStore) CreatePasswordReset(ctx context.Context, email, hashedToken string, exp time.Duration) (*User, error) {
+	return &User{}, nil
+}
+
+func (m *MockUserStore) ResetPassword(ctx context.Context, token, newPassword string) error {
+	return nil
+}
+
+type MockSessionStore struct{}
+
+func (m *MockSessionStore) Create(ctx context.Context, sessionID string, userID int64, exp time.Duration) error {
+	return nil
+}
+
+func (m *MockSessionStore) IsValid(ctx context.Context, sessionID string, userID int64) (bool, error) {
+	return true, nil
+}
+
+func (m *MockSessionStore) Delete(ctx context.Context, sessionID string) error {
 	return nil
 }

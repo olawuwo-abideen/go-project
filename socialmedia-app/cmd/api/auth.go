@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"time"
@@ -23,11 +21,6 @@ type RegisterUserPayload struct {
 	DOB       string `json:"dob" validate:"required" example:"2000-01-31"`
 }
 
-type UserWithToken struct {
-	*store.User
-	Token string `json:"token"`
-}
-
 // registerUserHandler godoc
 //
 //	@Summary		Registers a user
@@ -36,7 +29,7 @@ type UserWithToken struct {
 //	@Accept			json
 //	@Produce		json
 //	@Param			payload	body		RegisterUserPayload	true	"User credentials"
-//	@Success		201		{object}	UserWithToken		"User registered"
+//	@Success		201		{object}	store.User			"User registered"
 //	@Failure		400		{object}	error
 //	@Failure		500		{object}	error
 //	@Router			/auth/signup [post]
@@ -78,11 +71,8 @@ func (app *application) registerUserHandler(w http.ResponseWriter, r *http.Reque
 
 	ctx := r.Context()
 
-	plainToken := uuid.New().String()
-
-	// hash the token for storage but keep the plain token for email
-	hash := sha256.Sum256([]byte(plainToken))
-	hashToken := hex.EncodeToString(hash[:])
+	// save the hashed token, but put the plain one in the email
+	plainToken, hashToken := newEmailToken()
 
 	err := app.store.Users.CreateAndInvite(ctx, user, hashToken, app.config.mail.exp)
 	if err != nil {
@@ -97,10 +87,6 @@ func (app *application) registerUserHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	userWithToken := UserWithToken{
-		User:  user,
-		Token: plainToken,
-	}
 	activationURL := fmt.Sprintf("%s/confirm/%s", app.config.frontendURL, plainToken)
 
 	isProdEnv := app.config.env == "production"
@@ -128,25 +114,34 @@ func (app *application) registerUserHandler(w http.ResponseWriter, r *http.Reque
 
 	app.logger.Infow("Email sent", "status code", status)
 
-	if err := app.jsonResponse(w, http.StatusCreated, userWithToken); err != nil {
+	if err := app.jsonResponse(w, http.StatusCreated, user); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }
 
 type CreateUserTokenPayload struct {
-	Email    string `json:"email" validate:"required,email,max=255"`
-	Password string `json:"password" validate:"required,min=3,max=72"`
+	Email    string `json:"email" validate:"required,email,max=255" example:"john@example.com"`
+	Password string `json:"password" validate:"required,min=3,max=72" example:"password123"`
+}
+
+// LoginResponse has either a token (you are logged in) or, when 2FA is on,
+// a two_factor_token to send to /auth/verify-otp with the code.
+type LoginResponse struct {
+	TwoFactorRequired bool   `json:"two_factor_required"`
+	Token             string `json:"token,omitempty"`
+	TwoFactorToken    string `json:"two_factor_token,omitempty"`
 }
 
 // createTokenHandler godoc
 //
 //	@Summary		User login
-//	@Description	Creates a token for a user
+//	@Description	Returns a token. If 2FA is on, it returns a two_factor_token instead: send that to /auth/verify-otp with the code.
 //	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
 //	@Param			payload	body		CreateUserTokenPayload	true	"User credentials"
-//	@Success		200		{string}	string					"Token"
+//	@Success		200		{object}	LoginResponse			"2FA code needed"
+//	@Success		201		{object}	LoginResponse			"Logged in"
 //	@Failure		400		{object}	error
 //	@Failure		401		{object}	error
 //	@Failure		500		{object}	error
@@ -179,8 +174,43 @@ func (app *application) createTokenHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	twoFactorOn, err := app.store.TwoFactor.IsEnabled(r.Context(), user.ID)
+	if err != nil {
+		app.internalServerError(w, r, err)
+		return
+	}
+
+	// without 2FA, the password is enough
+	if !twoFactorOn {
+		app.finishLogin(w, r, user.ID)
+		return
+	}
+
+	// with 2FA, the user isn't logged in until /auth/verify-otp
+	twoFactorToken, err := app.newTwoFactorToken(user.ID)
+	if err != nil {
+		app.internalServerError(w, r, err)
+		return
+	}
+
+	res := LoginResponse{TwoFactorRequired: true, TwoFactorToken: twoFactorToken}
+	if err := app.jsonResponse(w, http.StatusOK, res); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}
+
+// finishLogin starts a session and sends the login token.
+func (app *application) finishLogin(w http.ResponseWriter, r *http.Request, userID int64) {
+	// save the login, so it can be ended by logout or a password reset
+	sessionID := uuid.New().String()
+	if err := app.store.Sessions.Create(r.Context(), sessionID, userID, app.config.auth.token.exp); err != nil {
+		app.internalServerError(w, r, err)
+		return
+	}
+
 	claims := jwt.MapClaims{
-		"sub": user.ID,
+		"jti": sessionID,
+		"sub": userID,
 		"exp": time.Now().Add(app.config.auth.token.exp).Unix(),
 		"iat": time.Now().Unix(),
 		"nbf": time.Now().Unix(),
@@ -194,7 +224,7 @@ func (app *application) createTokenHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := app.jsonResponse(w, http.StatusCreated, token); err != nil {
+	if err := app.jsonResponse(w, http.StatusCreated, LoginResponse{Token: token}); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }

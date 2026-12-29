@@ -31,6 +31,9 @@ type User struct {
 	Bio       string   `json:"bio,omitempty"`
 	DOB       string   `json:"dob,omitempty"`
 	UpdatedAt string   `json:"updated_at,omitempty"`
+
+	// ProfileImage is the name of the file in S3, not a link
+	ProfileImage string `json:"profile_image,omitempty"`
 }
 
 type password struct {
@@ -60,10 +63,10 @@ type UserStore struct {
 
 func (s *UserStore) Create(ctx context.Context, tx *sql.Tx, user *User) error {
 	query := `
-	INSERT INTO users (username, password, email, role_id, first_name, last_name, bio, dob)
-	VALUES ($1, $2, $3, (SELECT id FROM roles WHERE name = $4), $5, $6, $7, NULLIF($8, '')::date)
-	RETURNING id, uuid, created_at, updated_at
-`
+		INSERT INTO users (username, password, email, role_id, first_name, last_name, bio, dob)
+		VALUES ($1, $2, $3, (SELECT id FROM roles WHERE name = $4), $5, $6, $7, NULLIF($8, '')::date)
+		RETURNING id, uuid, created_at, updated_at
+	`
 
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
@@ -106,7 +109,7 @@ func (s *UserStore) Create(ctx context.Context, tx *sql.Tx, user *User) error {
 
 func (s *UserStore) GetByID(ctx context.Context, userID int64) (*User, error) {
 	query := `
-		SELECT users.id, uuid, username, email, password, first_name, last_name, bio, created_at, updated_at, roles.*
+		SELECT users.id, uuid, username, email, password, first_name, last_name, bio, profile_image, created_at, updated_at, roles.*
 		FROM users
 		JOIN roles ON (users.role_id = roles.id)
 		WHERE users.id = $1 AND is_active = true
@@ -122,10 +125,16 @@ func (s *UserStore) GetByID(ctx context.Context, userID int64) (*User, error) {
 		userID,
 	).Scan(
 		&user.ID,
+		&user.UUID,
 		&user.Username,
 		&user.Email,
 		&user.Password.hash,
+		&user.FirstName,
+		&user.LastName,
+		&user.Bio,
+		&user.ProfileImage,
 		&user.CreatedAt,
+		&user.UpdatedAt,
 		&user.Role.ID,
 		&user.Role.Name,
 		&user.Role.Level,
