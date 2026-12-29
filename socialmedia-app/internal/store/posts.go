@@ -39,9 +39,9 @@ func (s *PostStore) GetUserFeed(ctx context.Context, userID int64, fq PaginatedF
 		FROM posts p
 		LEFT JOIN comments c ON c.post_id = p.id
 		LEFT JOIN users u ON p.user_id = u.id
-		JOIN followers f ON f.follower_id = p.user_id OR p.user_id = $1
-		WHERE 
-			f.user_id = $1 AND
+		WHERE (p.user_id = $1 OR p.user_id IN (
+			SELECT follower_id FROM followers WHERE user_id = $1
+		)) AND
 			(p.title ILIKE '%' || $4 || '%' OR p.content ILIKE '%' || $4 || '%') AND
 			(p.tags @> $5 OR $5 = '{}')
 		GROUP BY p.id, u.username
@@ -59,7 +59,7 @@ func (s *PostStore) GetUserFeed(ctx context.Context, userID int64, fq PaginatedF
 
 	defer rows.Close()
 
-	var feed []PostWithMetadata
+	feed := []PostWithMetadata{}
 	for rows.Next() {
 		var p PostWithMetadata
 		err := rows.Scan(
@@ -78,6 +78,11 @@ func (s *PostStore) GetUserFeed(ctx context.Context, userID int64, fq PaginatedF
 		}
 
 		feed = append(feed, p)
+	}
+
+	// Check the loop didn't stop early because of an error
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	return feed, nil
@@ -113,7 +118,7 @@ func (s *PostStore) Create(ctx context.Context, post *Post) error {
 
 func (s *PostStore) GetByID(ctx context.Context, id int64) (*Post, error) {
 	query := `
-		SELECT id, user_id, title, content, created_at,  updated_at, tags, version
+		SELECT id, user_id, title, content, created_at, updated_at, tags, version
 		FROM posts
 		WHERE id = $1
 	`
@@ -170,9 +175,9 @@ func (s *PostStore) Delete(ctx context.Context, postID int64) error {
 func (s *PostStore) Update(ctx context.Context, post *Post) error {
 	query := `
 		UPDATE posts
-		SET title = $1, content = $2, version = version + 1
+		SET title = $1, content = $2, version = version + 1, updated_at = NOW()
 		WHERE id = $3 AND version = $4
-		RETURNING version
+		RETURNING version, updated_at
 	`
 
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
@@ -185,7 +190,7 @@ func (s *PostStore) Update(ctx context.Context, post *Post) error {
 		post.Content,
 		post.ID,
 		post.Version,
-	).Scan(&post.Version)
+	).Scan(&post.Version, &post.UpdatedAt)
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):

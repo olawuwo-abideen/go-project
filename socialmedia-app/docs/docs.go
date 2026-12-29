@@ -34,9 +34,9 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "auth"
+                    "Auth"
                 ],
-                "summary": "Creates a token",
+                "summary": "User login",
                 "parameters": [
                     {
                         "description": "User credentials",
@@ -70,7 +70,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/auth/user": {
+        "/auth/signup": {
             "post": {
                 "description": "Registers a user",
                 "consumes": [
@@ -80,7 +80,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "auth"
+                    "Auth"
                 ],
                 "summary": "Registers a user",
                 "parameters": [
@@ -119,7 +119,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "health"
+                    "Health"
                 ],
                 "summary": "Healthcheck",
                 "responses": {
@@ -147,7 +147,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "posts"
+                    "Posts"
                 ],
                 "summary": "Creates a post",
                 "parameters": [
@@ -198,7 +198,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "posts"
+                    "Posts"
                 ],
                 "summary": "Fetches a post",
                 "parameters": [
@@ -241,7 +241,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "posts"
+                    "Posts"
                 ],
                 "summary": "Deletes a post",
                 "parameters": [
@@ -284,7 +284,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "posts"
+                    "Posts"
                 ],
                 "summary": "Updates a post",
                 "parameters": [
@@ -301,7 +301,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/cmd_api.UpdatePostPayload"
+                            "$ref": "#/definitions/main.UpdatePostPayload"
                         }
                     }
                 ],
@@ -333,17 +333,12 @@ const docTemplate = `{
         },
         "/users/activate/{token}": {
             "put": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "description": "Activates/Register a user by invitation token",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "users"
+                    "Users"
                 ],
                 "summary": "Activates/Register a user",
                 "parameters": [
@@ -388,7 +383,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "feed"
+                    "Feed"
                 ],
                 "summary": "Fetches the user feed",
                 "parameters": [
@@ -471,7 +466,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "users"
+                    "Users"
                 ],
                 "summary": "Fetches a user profile",
                 "parameters": [
@@ -520,7 +515,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "users"
+                    "Users"
                 ],
                 "summary": "Follows a user",
                 "parameters": [
@@ -565,7 +560,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "users"
+                    "Users"
                 ],
                 "summary": "Unfollow a user",
                 "parameters": [
@@ -597,19 +592,6 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "cmd_api.UpdatePostPayload": {
-            "type": "object",
-            "properties": {
-                "content": {
-                    "type": "string",
-                    "maxLength": 1000
-                },
-                "title": {
-                    "type": "string",
-                    "maxLength": 100
-                }
-            }
-        },
         "main.CreatePostPayload": {
             "type": "object",
             "required": [
@@ -654,21 +636,59 @@ const docTemplate = `{
         "main.RegisterUserPayload": {
             "type": "object",
             "required": [
+                "dob",
                 "email",
+                "firstname",
+                "lastname",
                 "password",
                 "username"
             ],
             "properties": {
+                "bio": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "example": "Backend developer"
+                },
+                "dob": {
+                    "type": "string",
+                    "example": "2000-01-31"
+                },
                 "email": {
                     "type": "string",
-                    "maxLength": 255
+                    "maxLength": 255,
+                    "example": "john@example.com"
+                },
+                "firstname": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "example": "John"
+                },
+                "lastname": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "example": "Doe"
                 },
                 "password": {
                     "type": "string",
                     "maxLength": 72,
-                    "minLength": 3
+                    "minLength": 8,
+                    "example": "password123"
                 },
                 "username": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "example": "johndoe"
+                }
+            }
+        },
+        "main.UpdatePostPayload": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "maxLength": 1000
+                },
+                "title": {
                     "type": "string",
                     "maxLength": 100
                 }
@@ -677,10 +697,19 @@ const docTemplate = `{
         "main.UserWithToken": {
             "type": "object",
             "properties": {
+                "bio": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
+                "dob": {
+                    "type": "string"
+                },
                 "email": {
+                    "type": "string"
+                },
+                "firstname": {
                     "type": "string"
                 },
                 "id": {
@@ -688,6 +717,9 @@ const docTemplate = `{
                 },
                 "is_active": {
                     "type": "boolean"
+                },
+                "lastname": {
+                    "type": "string"
                 },
                 "role": {
                     "$ref": "#/definitions/store.Role"
@@ -698,7 +730,13 @@ const docTemplate = `{
                 "token": {
                     "type": "string"
                 },
+                "updated_at": {
+                    "type": "string"
+                },
                 "username": {
+                    "type": "string"
+                },
+                "uuid": {
                     "type": "string"
                 }
             }
@@ -831,10 +869,19 @@ const docTemplate = `{
         "store.User": {
             "type": "object",
             "properties": {
+                "bio": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
+                "dob": {
+                    "type": "string"
+                },
                 "email": {
+                    "type": "string"
+                },
+                "firstname": {
                     "type": "string"
                 },
                 "id": {
@@ -843,13 +890,22 @@ const docTemplate = `{
                 "is_active": {
                     "type": "boolean"
                 },
+                "lastname": {
+                    "type": "string"
+                },
                 "role": {
                     "$ref": "#/definitions/store.Role"
                 },
                 "role_id": {
                     "type": "integer"
                 },
+                "updated_at": {
+                    "type": "string"
+                },
                 "username": {
+                    "type": "string"
+                },
+                "uuid": {
                     "type": "string"
                 }
             }

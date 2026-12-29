@@ -8,7 +8,7 @@ import (
 //
 //	@Summary		Healthcheck
 //	@Description	Healthcheck endpoint
-//	@Tags			health
+//	@Tags			Health
 //	@Produce		json
 //	@Success		200	{object}	string	"ok"
 //	@Router			/health [get]

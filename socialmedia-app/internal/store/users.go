@@ -25,6 +25,12 @@ type User struct {
 	IsActive  bool     `json:"is_active"`
 	RoleID    int64    `json:"role_id"`
 	Role      Role     `json:"role"`
+	UUID      string   `json:"uuid,omitempty"`
+	FirstName string   `json:"firstname,omitempty"`
+	LastName  string   `json:"lastname,omitempty"`
+	Bio       string   `json:"bio,omitempty"`
+	DOB       string   `json:"dob,omitempty"`
+	UpdatedAt string   `json:"updated_at,omitempty"`
 }
 
 type password struct {
@@ -54,10 +60,10 @@ type UserStore struct {
 
 func (s *UserStore) Create(ctx context.Context, tx *sql.Tx, user *User) error {
 	query := `
-		INSERT INTO users (username, password, email, role_id) VALUES 
-    ($1, $2, $3, (SELECT id FROM roles WHERE name = $4))
-    RETURNING id, created_at
-	`
+	INSERT INTO users (username, password, email, role_id, first_name, last_name, bio, dob)
+	VALUES ($1, $2, $3, (SELECT id FROM roles WHERE name = $4), $5, $6, $7, NULLIF($8, '')::date)
+	RETURNING id, uuid, created_at, updated_at
+`
 
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
@@ -74,9 +80,15 @@ func (s *UserStore) Create(ctx context.Context, tx *sql.Tx, user *User) error {
 		user.Password.hash,
 		user.Email,
 		role,
+		user.FirstName,
+		user.LastName,
+		user.Bio,
+		user.DOB,
 	).Scan(
 		&user.ID,
+		&user.UUID,
 		&user.CreatedAt,
+		&user.UpdatedAt,
 	)
 	if err != nil {
 		switch {
@@ -94,7 +106,7 @@ func (s *UserStore) Create(ctx context.Context, tx *sql.Tx, user *User) error {
 
 func (s *UserStore) GetByID(ctx context.Context, userID int64) (*User, error) {
 	query := `
-		SELECT users.id, username, email, password, created_at, roles.*
+		SELECT users.id, uuid, username, email, password, first_name, last_name, bio, created_at, updated_at, roles.*
 		FROM users
 		JOIN roles ON (users.role_id = roles.id)
 		WHERE users.id = $1 AND is_active = true
@@ -217,7 +229,7 @@ func (s *UserStore) createUserInvitation(ctx context.Context, tx *sql.Tx, token 
 }
 
 func (s *UserStore) update(ctx context.Context, tx *sql.Tx, user *User) error {
-	query := `UPDATE users SET username = $1, email = $2, is_active = $3 WHERE id = $4`
+	query := `UPDATE users SET username = $1, email = $2, is_active = $3, updated_at = NOW() WHERE id = $4`
 
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()

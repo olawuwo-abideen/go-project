@@ -16,7 +16,7 @@ const userCtx userKey = "user"
 //
 //	@Summary		Fetches a user profile
 //	@Description	Fetches a user profile by ID
-//	@Tags			users
+//	@Tags			Users
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		int	true	"User ID"
@@ -54,7 +54,7 @@ func (app *application) getUserHandler(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary		Follows a user
 //	@Description	Follows a user by ID
-//	@Tags			users
+//	@Tags			Users
 //	@Accept			json
 //	@Produce		json
 //	@Param			userID	path		int		true	"User ID"
@@ -85,16 +85,14 @@ func (app *application) followUserHandler(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	if err := app.jsonResponse(w, http.StatusNoContent, nil); err != nil {
-		app.internalServerError(w, r, err)
-	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
-// UnfollowUser gdoc
+// UnfollowUser godoc
 //
 //	@Summary		Unfollow a user
 //	@Description	Unfollow a user by ID
-//	@Tags			users
+//	@Tags			Users
 //	@Accept			json
 //	@Produce		json
 //	@Param			userID	path		int		true	"User ID"
@@ -111,29 +109,28 @@ func (app *application) unfollowUserHandler(w http.ResponseWriter, r *http.Reque
 		app.badRequestResponse(w, r, err)
 		return
 	}
+
 	ctx := r.Context()
 
-	if err := app.store.Followers.Unfollow(ctx, followerUser.ID, unfollowedID); err != nil {
+	// Same order as Follow: the other user first, then the logged-in user
+	if err := app.store.Followers.Unfollow(ctx, unfollowedID, followerUser.ID); err != nil {
 		app.internalServerError(w, r, err)
 		return
 	}
 
-	if err := app.jsonResponse(w, http.StatusNoContent, nil); err != nil {
-		app.internalServerError(w, r, err)
-	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ActivateUser godoc
 //
 //	@Summary		Activates/Register a user
 //	@Description	Activates/Register a user by invitation token
-//	@Tags			users
+//	@Tags			Users
 //	@Produce		json
 //	@Param			token	path		string	true	"Invitation token"
 //	@Success		204		{string}	string	"User activated"
 //	@Failure		404		{object}	error
 //	@Failure		500		{object}	error
-//	@Security		ApiKeyAuth
 //	@Router			/users/activate/{token} [put]
 func (app *application) activateUserHandler(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
@@ -149,9 +146,7 @@ func (app *application) activateUserHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := app.jsonResponse(w, http.StatusNoContent, ""); err != nil {
-		app.internalServerError(w, r, err)
-	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func getUserFromContext(r *http.Request) *store.User {

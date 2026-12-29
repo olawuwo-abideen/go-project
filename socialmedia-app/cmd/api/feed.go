@@ -10,7 +10,7 @@ import (
 //
 //	@Summary		Fetches the user feed
 //	@Description	Fetches the user feed
-//	@Tags			feed
+//	@Tags			Feed
 //	@Accept			json
 //	@Produce		json
 //	@Param			since	query		string	false	"Since"

@@ -14,9 +14,13 @@ import (
 )
 
 type RegisterUserPayload struct {
-	Username string `json:"username" validate:"required,max=100"`
-	Email    string `json:"email" validate:"required,email,max=255"`
-	Password string `json:"password" validate:"required,min=3,max=72"`
+	FirstName string `json:"firstname" validate:"required,max=100" example:"John"`
+	LastName  string `json:"lastname" validate:"required,max=100" example:"Doe"`
+	Username  string `json:"username" validate:"required,max=100" example:"johndoe"`
+	Email     string `json:"email" validate:"required,email,max=255" example:"john@example.com"`
+	Password  string `json:"password" validate:"required,min=8,max=72" example:"password123"`
+	Bio       string `json:"bio" validate:"max=500" example:"Backend developer"`
+	DOB       string `json:"dob" validate:"required" example:"2000-01-31"`
 }
 
 type UserWithToken struct {
@@ -28,7 +32,7 @@ type UserWithToken struct {
 //
 //	@Summary		Registers a user
 //	@Description	Registers a user
-//	@Tags			auth
+//	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
 //	@Param			payload	body		RegisterUserPayload	true	"User credentials"
@@ -48,9 +52,19 @@ func (app *application) registerUserHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// dob must be a real date in the past
+	if dob, err := time.Parse(time.DateOnly, payload.DOB); err != nil || dob.After(time.Now()) {
+		app.badRequestResponse(w, r, fmt.Errorf("dob must be a past date like 2000-01-31"))
+		return
+	}
+
 	user := &store.User{
-		Username: payload.Username,
-		Email:    payload.Email,
+		FirstName: payload.FirstName,
+		LastName:  payload.LastName,
+		Username:  payload.Username,
+		Email:     payload.Email,
+		Bio:       payload.Bio,
+		DOB:       payload.DOB,
 		Role: store.Role{
 			Name: "user",
 		},
@@ -128,7 +142,7 @@ type CreateUserTokenPayload struct {
 //
 //	@Summary		User login
 //	@Description	Creates a token for a user
-//	@Tags			auth
+//	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
 //	@Param			payload	body		CreateUserTokenPayload	true	"User credentials"

@@ -24,7 +24,7 @@ type CreatePostPayload struct {
 //
 //	@Summary		Creates a post
 //	@Description	Creates a post
-//	@Tags			posts
+//	@Tags			Posts
 //	@Accept			json
 //	@Produce		json
 //	@Param			payload	body		CreatePostPayload	true	"Post payload"
@@ -72,7 +72,7 @@ func (app *application) createPostHandler(w http.ResponseWriter, r *http.Request
 //
 //	@Summary		Fetches a post
 //	@Description	Fetches a post by ID
-//	@Tags			posts
+//	@Tags			Posts
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		int	true	"Post ID"
@@ -102,7 +102,7 @@ func (app *application) getPostHandler(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary		Deletes a post
 //	@Description	Delete a post by ID
-//	@Tags			posts
+//	@Tags			Posts
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		int	true	"Post ID"
@@ -143,7 +143,7 @@ type UpdatePostPayload struct {
 //
 //	@Summary		Updates a post
 //	@Description	Updates a post by ID
-//	@Tags			posts
+//	@Tags			Posts
 //	@Accept			json
 //	@Produce		json
 //	@Param			id		path		int					true	"Post ID"
@@ -180,6 +180,7 @@ func (app *application) updatePostHandler(w http.ResponseWriter, r *http.Request
 
 	if err := app.updatePost(ctx, post); err != nil {
 		app.internalServerError(w, r, err)
+		return // NEW: stop here if the update failed
 	}
 
 	if err := app.jsonResponse(w, http.StatusOK, post); err != nil {
@@ -224,6 +225,10 @@ func (app *application) updatePost(ctx context.Context, post *store.Post) error 
 		return err
 	}
 
-	app.cacheStorage.Users.Delete(ctx, post.UserID)
+	// Only clear the cache when Redis is on
+	if app.config.redisCfg.enabled {
+		app.cacheStorage.Users.Delete(ctx, post.UserID)
+	}
+
 	return nil
 }
