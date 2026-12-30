@@ -15,9 +15,9 @@ type postKey string
 const postCtx postKey = "post"
 
 type CreatePostPayload struct {
-	Title   string   `json:"title" validate:"required,max=100"`
-	Content string   `json:"content" validate:"required,max=1000"`
-	Tags    []string `json:"tags"`
+	Title   string   `json:"title" validate:"required,max=100" example:"My first post"`
+	Content string   `json:"content" validate:"required,max=1000" example:"Hello everyone"`
+	Tags    []string `json:"tags" validate:"max=5,dive,required,max=100" example:"go,backend"`
 }
 
 // CreatePost godoc
@@ -46,13 +46,24 @@ func (app *application) createPostHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// The owner always comes from the login token, never from the request body
 	user := getUserFromContext(r)
 
 	post := &store.Post{
-		Title:   payload.Title,
-		Content: payload.Content,
-		Tags:    payload.Tags,
-		UserID:  user.ID,
+		Title:    payload.Title,
+		Content:  payload.Content,
+		Tags:     payload.Tags,
+		UserID:   user.ID,
+		Comments: []store.Comment{},
+		User: store.Author{
+			ID:        user.ID,
+			Username:  user.Username,
+			FirstName: user.FirstName,
+			LastName:  user.LastName,
+		},
+	}
+	if post.Tags == nil {
+		post.Tags = []string{} // so apps get [] and not null
 	}
 
 	ctx := r.Context()
@@ -76,15 +87,22 @@ func (app *application) createPostHandler(w http.ResponseWriter, r *http.Request
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		int	true	"Post ID"
-//	@Success		200	{object}	store.Post
+//	@Success		200	{object}	store.PostWithMetadata
 //	@Failure		404	{object}	error
 //	@Failure		500	{object}	error
 //	@Security		ApiKeyAuth
 //	@Router			/posts/{id} [get]
 func (app *application) getPostHandler(w http.ResponseWriter, r *http.Request) {
-	post := getPostFromCtx(r)
+	app.sendPost(w, r, getPostFromCtx(r))
+}
 
-	comments, err := app.store.Comments.GetByPostID(r.Context(), post.ID)
+// sendPost adds the newest 20 comments and the counts, then sends the post.
+// The rest of the comments come from /posts/{id}/comments.
+func (app *application) sendPost(w http.ResponseWriter, r *http.Request, post *store.Post) {
+	ctx := r.Context()
+	viewerID := getUserFromContext(r).ID
+
+	comments, err := app.store.Comments.GetByPostID(ctx, post.ID, viewerID, store.Page{Limit: maxPageSize})
 	if err != nil {
 		app.internalServerError(w, r, err)
 		return
@@ -92,36 +110,44 @@ func (app *application) getPostHandler(w http.ResponseWriter, r *http.Request) {
 
 	post.Comments = comments
 
-	if err := app.jsonResponse(w, http.StatusOK, post); err != nil {
+	post.LikesCount, post.LikedByMe, err = app.store.Likes.Get(ctx, post.ID, viewerID)
+	if err != nil {
 		app.internalServerError(w, r, err)
 		return
+	}
+
+	commentsCount, err := app.store.Comments.CountByPostID(ctx, post.ID)
+	if err != nil {
+		app.internalServerError(w, r, err)
+		return
+	}
+
+	res := store.PostWithMetadata{Post: *post, CommentsCount: commentsCount}
+	if err := app.jsonResponse(w, http.StatusOK, res); err != nil {
+		app.internalServerError(w, r, err)
 	}
 }
 
 // DeletePost godoc
 //
 //	@Summary		Deletes a post
-//	@Description	Delete a post by ID
+//	@Description	Deletes one of your own posts
 //	@Tags			Posts
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		int	true	"Post ID"
-//	@Success		204	{object} string
+//	@Success		204	"Post deleted"
+//	@Failure		400	{object}	error
+//	@Failure		401	{object}	error
+//	@Failure		403	{object}	error	"Not your post"
 //	@Failure		404	{object}	error
 //	@Failure		500	{object}	error
 //	@Security		ApiKeyAuth
 //	@Router			/posts/{id} [delete]
 func (app *application) deletePostHandler(w http.ResponseWriter, r *http.Request) {
-	idParam := chi.URLParam(r, "postID")
-	id, err := strconv.ParseInt(idParam, 10, 64)
-	if err != nil {
-		app.internalServerError(w, r, err)
-		return
-	}
+	post := getPostFromCtx(r)
 
-	ctx := r.Context()
-
-	if err := app.store.Posts.Delete(ctx, id); err != nil {
+	if err := app.store.Posts.Delete(r.Context(), post.ID); err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			app.notFoundResponse(w, r, err)
@@ -135,23 +161,26 @@ func (app *application) deletePostHandler(w http.ResponseWriter, r *http.Request
 }
 
 type UpdatePostPayload struct {
-	Title   *string `json:"title" validate:"omitempty,max=100"`
-	Content *string `json:"content" validate:"omitempty,max=1000"`
+	Title   *string   `json:"title" validate:"omitempty,min=1,max=100" example:"New title"`
+	Content *string   `json:"content" validate:"omitempty,min=1,max=1000" example:"New content"`
+	Tags    *[]string `json:"tags" validate:"omitempty,max=5,dive,required,max=100"`
 }
 
 // UpdatePost godoc
 //
 //	@Summary		Updates a post
-//	@Description	Updates a post by ID
+//	@Description	Updates one of your own posts. Only the fields you send are changed.
 //	@Tags			Posts
 //	@Accept			json
 //	@Produce		json
 //	@Param			id		path		int					true	"Post ID"
 //	@Param			payload	body		UpdatePostPayload	true	"Post payload"
-//	@Success		200		{object}	store.Post
+//	@Success		200		{object}	store.PostWithMetadata
 //	@Failure		400		{object}	error
 //	@Failure		401		{object}	error
+//	@Failure		403		{object}	error	"Not your post"
 //	@Failure		404		{object}	error
+//	@Failure		409		{object}	error	"Changed by another request"
 //	@Failure		500		{object}	error
 //	@Security		ApiKeyAuth
 //	@Router			/posts/{id} [patch]
@@ -175,17 +204,23 @@ func (app *application) updatePostHandler(w http.ResponseWriter, r *http.Request
 	if payload.Title != nil {
 		post.Title = *payload.Title
 	}
+	if payload.Tags != nil {
+		post.Tags = *payload.Tags
+	}
 
 	ctx := r.Context()
 
-	if err := app.updatePost(ctx, post); err != nil {
+	err := app.updatePost(ctx, post)
+	if errors.Is(err, store.ErrConflict) {
+		app.conflictResponse(w, r, errors.New("this post was changed or deleted, please reload it"))
+		return
+	}
+	if err != nil {
 		app.internalServerError(w, r, err)
-		return // NEW: stop here if the update failed
+		return
 	}
 
-	if err := app.jsonResponse(w, http.StatusOK, post); err != nil {
-		app.internalServerError(w, r, err)
-	}
+	app.sendPost(w, r, post)
 }
 
 func (app *application) postsContextMiddleware(next http.Handler) http.Handler {
@@ -193,7 +228,7 @@ func (app *application) postsContextMiddleware(next http.Handler) http.Handler {
 		idParam := chi.URLParam(r, "postID")
 		id, err := strconv.ParseInt(idParam, 10, 64)
 		if err != nil {
-			app.internalServerError(w, r, err)
+			app.badRequestResponse(w, r, errors.New("post ID must be a number"))
 			return
 		}
 

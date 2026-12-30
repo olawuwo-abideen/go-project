@@ -20,6 +20,10 @@ type Storage struct {
 		Delete(context.Context, int64) error
 		Update(context.Context, *Post) error
 		GetUserFeed(context.Context, int64, PaginatedFeedQuery) ([]PostWithMetadata, error)
+		GetByUserID(ctx context.Context, userID, viewerID int64, fq PaginatedFeedQuery) ([]PostWithMetadata, error)
+		GetPersonalisedFeed(ctx context.Context, viewerID int64, page Page) ([]PostWithMetadata, error)
+		GetTrendingFeed(ctx context.Context, viewerID int64, page Page) ([]PostWithMetadata, error)
+		GetLatestFeed(ctx context.Context, viewerID int64, page Page) ([]PostWithMetadata, error)
 	}
 	Users interface {
 		GetByID(context.Context, int64) (*User, error)
@@ -55,12 +59,27 @@ type Storage struct {
 	}
 	Comments interface {
 		Create(context.Context, *Comment) error
-		GetByPostID(context.Context, int64) ([]Comment, error)
+		GetByPostID(ctx context.Context, postID, viewerID int64, page Page) ([]Comment, error)
+		GetReplies(ctx context.Context, commentID, viewerID int64, page Page) ([]Comment, error)
+		GetByID(ctx context.Context, postID, commentID, viewerID int64) (*Comment, error)
+		CountByPostID(ctx context.Context, postID int64) (int, error)
+		Delete(ctx context.Context, commentID int64) error
+		Like(ctx context.Context, commentID, userID int64) error
+		Unlike(ctx context.Context, commentID, userID int64) error
+		Report(ctx context.Context, commentID, userID int64, reason, details string) error
+	}
+	Likes interface {
+		Like(ctx context.Context, postID, userID int64) error
+		Unlike(ctx context.Context, postID, userID int64) error
+		Get(ctx context.Context, postID, userID int64) (count int, likedByMe bool, err error)
+		GetUsers(ctx context.Context, postID int64, page Page) ([]Author, error)
 	}
 	Followers interface {
 		// followedID is the other person, userID is the logged-in user
 		Follow(ctx context.Context, followedID, userID int64) error
 		Unfollow(ctx context.Context, followedID, userID int64) error
+		GetFollowers(ctx context.Context, userID int64, page Page) ([]Author, error)
+		GetFollowing(ctx context.Context, userID int64, page Page) ([]Author, error)
 	}
 	Roles interface {
 		GetByName(context.Context, string) (*Role, error)
@@ -75,6 +94,7 @@ func NewStorage(db *sql.DB) Storage {
 		Profiles:  &ProfileStore{db},
 		TwoFactor: &TwoFactorStore{db},
 		Comments:  &CommentStore{db},
+		Likes:     &LikeStore{db},
 		Followers: &FollowerStore{db},
 		Roles:     &RoleStore{db},
 	}

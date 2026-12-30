@@ -147,9 +147,39 @@ func (app *application) mount() http.Handler {
 				r.Use(app.postsContextMiddleware)
 				r.Get("/", app.getPostHandler)
 
-				r.Patch("/", app.checkPostOwnership("moderator", app.updatePostHandler))
-				r.Delete("/", app.checkPostOwnership("admin", app.deletePostHandler))
+				r.Patch("/", app.checkPostOwnership(app.updatePostHandler))
+				r.Delete("/", app.checkPostOwnership(app.deletePostHandler))
+
+				r.Put("/like", app.likePostHandler)
+				r.Put("/unlike", app.unlikePostHandler)
+				r.Get("/likes", app.getPostLikesHandler)
+				r.Get("/likes/count", app.getPostLikesCountHandler)
+
+				r.Route("/comments", func(r chi.Router) {
+					r.Post("/", app.createCommentHandler)
+					r.Get("/", app.getCommentsHandler)
+
+					r.Route("/{commentID}", func(r chi.Router) {
+						r.Use(app.commentsContextMiddleware)
+
+						r.Get("/", app.getCommentHandler)
+						r.Delete("/", app.deleteCommentHandler)
+						r.Put("/like", app.likeCommentHandler)
+						r.Put("/unlike", app.unlikeCommentHandler)
+						r.Post("/replies", app.replyToCommentHandler)
+						r.Get("/replies", app.getRepliesHandler)
+						r.Post("/report", app.reportCommentHandler)
+					})
+				})
 			})
+		})
+
+		r.Route("/feed", func(r chi.Router) {
+			r.Use(app.AuthTokenMiddleware)
+
+			r.Get("/personalised", app.getPersonalisedFeedHandler)
+			r.Get("/trending", app.getTrendingFeedHandler)
+			r.Get("/latest", app.getLatestFeedHandler)
 		})
 
 		r.Route("/users", func(r chi.Router) {
@@ -163,6 +193,9 @@ func (app *application) mount() http.Handler {
 				r.Patch("/", app.updateCurrentUserProfileHandler)
 				r.Put("/profile-image", app.updateProfileImageHandler)
 
+				r.Get("/posts", app.getCurrentUserPostsHandler)
+				r.With(app.postsContextMiddleware).Get("/posts/{postID}", app.getCurrentUserPostByIDHandler)
+
 				r.Post("/enable-2fa", app.enableTwoFactorHandler)
 				r.Post("/confirm-2fa", app.confirmTwoFactorHandler)
 				r.Post("/disable-2fa", app.disableTwoFactorHandler)
@@ -175,6 +208,9 @@ func (app *application) mount() http.Handler {
 				r.Use(app.AuthTokenMiddleware)
 
 				r.Get("/", app.getUserHandler)
+				r.Get("/posts", app.getUserPostsHandler)
+				r.Get("/followers", app.getFollowersHandler)
+				r.Get("/following", app.getFollowingHandler)
 				r.Put("/follow", app.followUserHandler)
 				r.Put("/unfollow", app.unfollowUserHandler)
 			})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -84,12 +85,20 @@ func (app *application) followUserHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if followedID == followerUser.ID {
+		app.badRequestResponse(w, r, errors.New("you can't follow yourself"))
+		return
+	}
+
 	ctx := r.Context()
 
 	if err := app.store.Followers.Follow(ctx, followedID, followerUser.ID); err != nil {
 		switch err {
 		case store.ErrConflict:
 			app.conflictResponse(w, r, err)
+			return
+		case store.ErrNotFound:
+			app.notFoundResponse(w, r, err)
 			return
 		default:
 			app.internalServerError(w, r, err)
@@ -121,10 +130,8 @@ func (app *application) unfollowUserHandler(w http.ResponseWriter, r *http.Reque
 		app.badRequestResponse(w, r, err)
 		return
 	}
-
 	ctx := r.Context()
 
-	// Same order as Follow: the other user first, then the logged-in user
 	if err := app.store.Followers.Unfollow(ctx, unfollowedID, followerUser.ID); err != nil {
 		app.internalServerError(w, r, err)
 		return
