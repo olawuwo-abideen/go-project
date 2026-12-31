@@ -27,14 +27,15 @@ import (
 )
 
 type application struct {
-	config        config
-	store         store.Storage
-	cacheStorage  cache.Storage
-	logger        *zap.SugaredLogger
-	mailer        mailer.Client
-	authenticator auth.Authenticator
-	rateLimiter   ratelimiter.Limiter
-	images        images.Storage // nil when S3 is not set up
+	config            config
+	store             store.Storage
+	cacheStorage      cache.Storage
+	logger            *zap.SugaredLogger
+	mailer            mailer.Client
+	authenticator     auth.Authenticator
+	rateLimiter       ratelimiter.Limiter
+	images            images.Storage // nil when S3 is not set up
+	adminLoginLimiter ratelimiter.Limiter
 }
 
 type config struct {
@@ -48,6 +49,13 @@ type config struct {
 	redisCfg    redisConfig
 	rateLimiter ratelimiter.Config
 	s3Bucket    string
+	admin       adminConfig
+	trustProxy  bool
+}
+
+type adminConfig struct {
+	email    string
+	password string
 }
 
 type redisConfig struct {
@@ -99,7 +107,10 @@ func (app *application) mount() http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	if app.config.trustProxy {
+		// Anyone can fake these headers, so only read them when a proxy in front sets them
+		r.Use(middleware.RealIP)
+	}
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(cors.Handler(cors.Options{
@@ -141,7 +152,7 @@ func (app *application) mount() http.Handler {
 
 		r.Route("/posts", func(r chi.Router) {
 			r.Use(app.AuthTokenMiddleware)
-			r.Post("/", app.createPostHandler)
+			r.With(app.requireFeature("posts")).Post("/", app.createPostHandler)
 
 			r.Route("/{postID}", func(r chi.Router) {
 				r.Use(app.postsContextMiddleware)
@@ -156,7 +167,7 @@ func (app *application) mount() http.Handler {
 				r.Get("/likes/count", app.getPostLikesCountHandler)
 
 				r.Route("/comments", func(r chi.Router) {
-					r.Post("/", app.createCommentHandler)
+					r.With(app.requireFeature("comments")).Post("/", app.createCommentHandler)
 					r.Get("/", app.getCommentsHandler)
 
 					r.Route("/{commentID}", func(r chi.Router) {
@@ -166,7 +177,7 @@ func (app *application) mount() http.Handler {
 						r.Delete("/", app.deleteCommentHandler)
 						r.Put("/like", app.likeCommentHandler)
 						r.Put("/unlike", app.unlikeCommentHandler)
-						r.Post("/replies", app.replyToCommentHandler)
+						r.With(app.requireFeature("comments")).Post("/replies", app.replyToCommentHandler)
 						r.Get("/replies", app.getRepliesHandler)
 						r.Post("/report", app.reportCommentHandler)
 					})
@@ -191,10 +202,18 @@ func (app *application) mount() http.Handler {
 
 				r.Get("/", app.getCurrentUserProfileHandler)
 				r.Patch("/", app.updateCurrentUserProfileHandler)
-				r.Put("/profile-image", app.updateProfileImageHandler)
+				r.With(app.requireFeature("image_uploads")).Put("/profile-image", app.updateProfileImageHandler)
 
 				r.Get("/posts", app.getCurrentUserPostsHandler)
 				r.With(app.postsContextMiddleware).Get("/posts/{postID}", app.getCurrentUserPostByIDHandler)
+
+				r.Patch("/visibility", app.updateVisibilityHandler)
+				r.Get("/follow-requests", app.getFollowRequestsHandler)
+				r.Put("/follow-requests/{userID}/accept", app.acceptFollowRequestHandler)
+				r.Put("/follow-requests/{userID}/decline", app.declineFollowRequestHandler)
+				r.Get("/blocked", app.getBlockedUsersHandler)
+				r.Get("/reports", app.getMyReportsHandler)
+				r.Get("/reports/{reportID}", app.getMyReportHandler)
 
 				r.Post("/enable-2fa", app.enableTwoFactorHandler)
 				r.Post("/confirm-2fa", app.confirmTwoFactorHandler)
@@ -213,6 +232,9 @@ func (app *application) mount() http.Handler {
 				r.Get("/following", app.getFollowingHandler)
 				r.Put("/follow", app.followUserHandler)
 				r.Put("/unfollow", app.unfollowUserHandler)
+				r.Put("/block", app.blockUserHandler)
+				r.Put("/unblock", app.unblockUserHandler)
+				r.Post("/report", app.reportUserHandler)
 			})
 
 			r.Group(func(r chi.Router) {
@@ -221,9 +243,42 @@ func (app *application) mount() http.Handler {
 			})
 		})
 
+		r.Route("/admin", func(r chi.Router) {
+			r.Post("/login", app.adminLoginHandler)
+
+			// Everything below needs an admin token
+			r.Group(func(r chi.Router) {
+				r.Use(app.AdminMiddleware)
+
+				r.Post("/logout", app.adminLogoutHandler)
+
+				r.Get("/reports", app.adminGetReportsHandler)
+				r.Get("/reports/{reportID}", app.adminGetReportHandler)
+				r.Patch("/reports/{reportID}", app.adminUpdateReportHandler)
+
+				r.Get("/users", app.adminGetUsersHandler)
+				r.Get("/users/{userID}", app.adminGetUserHandler)
+				r.Patch("/users/{userID}", app.adminUpdateUserHandler)
+				r.Post("/users/{userID}/suspend", app.adminSuspendUserHandler)
+				r.Post("/users/{userID}/ban", app.adminBanUserHandler)
+
+				r.Get("/posts", app.adminGetPostsHandler)
+				r.Post("/posts/{postID}/remove", app.adminRemovePostHandler)
+				r.Get("/comments", app.adminGetCommentsHandler)
+				r.Post("/comments/{commentID}/remove", app.adminRemoveCommentHandler)
+
+				r.Get("/dashboard/stats", app.adminStatsHandler)
+				r.Get("/metrics", app.adminMetricsHandler)
+				r.Get("/audit-logs", app.adminAuditLogsHandler)
+				r.Get("/health", app.adminHealthHandler)
+				r.Get("/feature-flags", app.adminFeatureFlagsHandler)
+				r.Patch("/feature-flags/{flagID}", app.adminUpdateFeatureFlagHandler)
+			})
+		})
+
 		// Public routes
 		r.Route("/auth", func(r chi.Router) {
-			r.Post("/signup", app.registerUserHandler)
+			r.With(app.requireFeature("signups")).Post("/signup", app.registerUserHandler)
 			r.Post("/login", app.createTokenHandler)
 			r.Post("/verify-otp", app.verifyOTPHandler)
 			r.Post("/verify-email", app.verifyEmailHandler)

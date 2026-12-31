@@ -24,12 +24,20 @@ func (s *SessionStore) Create(ctx context.Context, sessionID string, userID int6
 	return err
 }
 
-// IsValid reports whether the session still exists and hasn't expired.
+// IsValid reports whether the session still exists and hasn't expired,
+// and the user isn't suspended or banned.
 func (s *SessionStore) IsValid(ctx context.Context, sessionID string, userID int64) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
 
-	query := `SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND user_id = $2 AND expiry > $3)`
+	query := `
+		SELECT EXISTS (
+			SELECT 1 FROM sessions s
+			JOIN users u ON u.id = s.user_id
+			WHERE s.id = $1 AND s.user_id = $2 AND s.expiry > $3
+				AND u.banned_at IS NULL AND (u.suspended_until IS NULL OR u.suspended_until <= $3)
+		)
+	`
 
 	var valid bool
 	err := s.db.QueryRowContext(ctx, query, sessionID, userID, time.Now()).Scan(&valid)

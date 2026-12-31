@@ -16,13 +16,14 @@ const selectFeed = `
 		EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1)
 	FROM posts p
 	JOIN users u ON u.id = p.user_id
-	CROSS JOIN LATERAL (SELECT COUNT(*) AS n FROM comments c WHERE c.post_id = p.id) comments
+	CROSS JOIN LATERAL (SELECT COUNT(*) AS n FROM comments c WHERE c.post_id = p.id AND c.removed_at IS NULL) comments
 	CROSS JOIN LATERAL (SELECT COUNT(*) AS n FROM post_likes l WHERE l.post_id = p.id) likes
 `
 
 // GetLatestFeed returns everyone's posts, newest first.
 func (s *PostStore) GetLatestFeed(ctx context.Context, viewerID int64, page Page) ([]PostWithMetadata, error) {
 	query := selectFeed + `
+		WHERE can_see_posts($1, p.user_id) AND p.removed_at IS NULL
 		ORDER BY p.created_at DESC, p.id DESC
 		LIMIT $2 OFFSET $3
 	`
@@ -37,7 +38,7 @@ func (s *PostStore) GetLatestFeed(ctx context.Context, viewerID int64, page Page
 // overtake old ones, so the same post can't stay at the top all week.
 func (s *PostStore) GetTrendingFeed(ctx context.Context, viewerID int64, page Page) ([]PostWithMetadata, error) {
 	query := selectFeed + `
-		WHERE p.created_at > NOW() - INTERVAL '7 days'
+		WHERE p.created_at > NOW() - INTERVAL '7 days' AND can_see_posts($1, p.user_id) AND p.removed_at IS NULL
 		ORDER BY
 			(likes.n + 2 * comments.n)
 				/ POWER(GREATEST(EXTRACT(EPOCH FROM NOW() - p.created_at), 0)::float / 3600 + 2, 1.5) DESC,
@@ -65,7 +66,7 @@ func (s *PostStore) GetPersonalisedFeed(ctx context.Context, viewerID int64, pag
 		CROSS JOIN LATERAL (
 			SELECT COUNT(*) AS n FROM liked_tags WHERE liked_tags.tag = ANY (p.tags)
 		) matching
-		WHERE p.user_id <> $1
+		WHERE p.user_id <> $1 AND can_see_posts($1, p.user_id) AND p.removed_at IS NULL
 		ORDER BY
 			(
 				1

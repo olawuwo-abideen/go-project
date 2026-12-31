@@ -245,6 +245,12 @@ func (app *application) postsContextMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// Everything under /posts/{id} runs through here, so this one check also
+		// protects the comments and likes
+		if !app.checkCanSeePosts(w, r, post.UserID) {
+			return
+		}
+
 		ctx = context.WithValue(ctx, postCtx, post)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

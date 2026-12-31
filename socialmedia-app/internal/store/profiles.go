@@ -27,6 +27,7 @@ type Profile struct {
 	DOB              string
 	ProfileImage     string
 	TwoFactorEnabled bool
+	IsPrivate        bool
 	CreatedAt        string
 	UpdatedAt        string
 }
@@ -47,7 +48,7 @@ type ProfileStore struct {
 func (s *ProfileStore) Get(ctx context.Context, userID int64) (*Profile, error) {
 	query := `
 		SELECT id, uuid, username, email, first_name, last_name, bio, COALESCE(dob::text, ''),
-			profile_image, two_factor_enabled, created_at, updated_at
+			profile_image, two_factor_enabled, is_private, created_at, updated_at
 		FROM users
 		WHERE id = $1 AND is_active = true
 	`
@@ -67,6 +68,7 @@ func (s *ProfileStore) Get(ctx context.Context, userID int64) (*Profile, error) 
 		&p.DOB,
 		&p.ProfileImage,
 		&p.TwoFactorEnabled,
+		&p.IsPrivate,
 		&p.CreatedAt,
 		&p.UpdatedAt,
 	)

@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/store"
 )
 
 // getFollowersHandler godoc
@@ -21,6 +20,7 @@ import (
 //	@Success		200		{array}		store.Author
 //	@Failure		400		{object}	error
 //	@Failure		401		{object}	error
+//	@Failure		403		{object}	error	"Private account"
 //	@Failure		404		{object}	error
 //	@Failure		500		{object}	error
 //	@Security		ApiKeyAuth
@@ -35,7 +35,7 @@ func (app *application) getFollowersHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	users, err := app.store.Followers.GetFollowers(r.Context(), userID, page)
+	users, err := app.store.Followers.GetFollowers(r.Context(), userID, getUserFromContext(r).ID, page)
 	app.sendList(w, r, users, err)
 }
 
@@ -51,6 +51,7 @@ func (app *application) getFollowersHandler(w http.ResponseWriter, r *http.Reque
 //	@Success		200		{array}		store.Author
 //	@Failure		400		{object}	error
 //	@Failure		401		{object}	error
+//	@Failure		403		{object}	error	"Private account"
 //	@Failure		404		{object}	error
 //	@Failure		500		{object}	error
 //	@Security		ApiKeyAuth
@@ -65,11 +66,12 @@ func (app *application) getFollowingHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	users, err := app.store.Followers.GetFollowing(r.Context(), userID, page)
+	users, err := app.store.Followers.GetFollowing(r.Context(), userID, getUserFromContext(r).ID, page)
 	app.sendList(w, r, users, err)
 }
 
-// readUserID reads the user ID from the URL and checks that the user exists.
+// readUserID reads the user ID from the URL, and checks that the logged-in user
+// is allowed to see that account.
 func (app *application) readUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	userID, err := strconv.ParseInt(chi.URLParam(r, "userID"), 10, 64)
 	if err != nil {
@@ -77,14 +79,5 @@ func (app *application) readUserID(w http.ResponseWriter, r *http.Request) (int6
 		return 0, false
 	}
 
-	if _, err := app.getUser(r.Context(), userID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			app.notFoundResponse(w, r, err)
-		} else {
-			app.internalServerError(w, r, err)
-		}
-		return 0, false
-	}
-
-	return userID, true
+	return userID, app.checkCanSeePosts(w, r, userID)
 }

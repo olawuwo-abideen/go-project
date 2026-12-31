@@ -3,9 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
-	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/store"
 )
 
@@ -70,24 +68,14 @@ func (app *application) getCurrentUserPostByIDHandler(w http.ResponseWriter, r *
 //	@Success		200		{object}	[]store.PostWithMetadata
 //	@Failure		400		{object}	error
 //	@Failure		401		{object}	error
+//	@Failure		403		{object}	error	"Private account"
 //	@Failure		404		{object}	error	"User not found"
 //	@Failure		500		{object}	error
 //	@Security		ApiKeyAuth
 //	@Router			/users/{userID}/posts [get]
 func (app *application) getUserPostsHandler(w http.ResponseWriter, r *http.Request) {
-	userID, err := strconv.ParseInt(chi.URLParam(r, "userID"), 10, 64)
-	if err != nil {
-		app.badRequestResponse(w, r, errors.New("user ID must be a number"))
-		return
-	}
-
-	// An unknown user should be a 404, not an empty list
-	if _, err := app.getUser(r.Context(), userID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			app.notFoundResponse(w, r, err)
-			return
-		}
-		app.internalServerError(w, r, err)
+	userID, ok := app.readUserID(w, r)
+	if !ok {
 		return
 	}
 

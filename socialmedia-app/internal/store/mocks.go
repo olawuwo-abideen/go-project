@@ -8,8 +8,9 @@ import (
 
 func NewMockStore() Storage {
 	return Storage{
-		Users:    &MockUserStore{},
-		Sessions: &MockSessionStore{},
+		Users:         &MockUserStore{},
+		Sessions:      &MockSessionStore{},
+		Relationships: &MockRelationshipStore{},
 	}
 }
 
@@ -63,4 +64,25 @@ func (m *MockSessionStore) IsValid(ctx context.Context, sessionID string, userID
 
 func (m *MockSessionStore) Delete(ctx context.Context, sessionID string) error {
 	return nil
+}
+
+// MockRelationshipStore only needs Get. The embedded interface covers the
+// other functions, which the tests never call.
+type MockRelationshipStore struct {
+	relationshipFuncs
+}
+
+type relationshipFuncs interface {
+	Block(ctx context.Context, blockerID, blockedID int64) error
+	Unblock(ctx context.Context, blockerID, blockedID int64) error
+	GetBlocked(ctx context.Context, userID int64, page Page) ([]Author, error)
+	SetPrivate(ctx context.Context, userID int64, private bool) error
+	RequestFollow(ctx context.Context, requesterID, targetID int64) error
+	GetFollowRequests(ctx context.Context, userID int64, page Page) ([]Author, error)
+	AcceptFollowRequest(ctx context.Context, userID, requesterID int64) error
+	DeleteFollowRequest(ctx context.Context, requesterID, targetID int64) error
+}
+
+func (m *MockRelationshipStore) Get(ctx context.Context, viewerID, userID int64) (Relationship, error) {
+	return Relationship{CanSeePosts: true, FollowStatus: FollowStatusNone}, nil
 }

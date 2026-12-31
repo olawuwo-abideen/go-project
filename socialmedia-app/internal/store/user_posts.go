@@ -14,12 +14,12 @@ func (s *PostStore) GetByUserID(ctx context.Context, userID, viewerID int64, fq 
 		SELECT
 			p.id, p.user_id, p.title, p.content, p.created_at, p.updated_at, p.version, COALESCE(p.tags, '{}'),
 			u.id, u.username, u.first_name, u.last_name,
-			(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comments_count,
+			(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.removed_at IS NULL) AS comments_count,
 			(SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes_count,
 			EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $6) AS liked_by_me
 		FROM posts p
 		JOIN users u ON u.id = p.user_id
-		WHERE p.user_id = $1 AND
+		WHERE p.user_id = $1 AND can_see_posts($6, p.user_id) AND p.removed_at IS NULL AND
 			(p.title ILIKE '%' || $4 || '%' OR p.content ILIKE '%' || $4 || '%') AND
 			(p.tags @> $5 OR $5 = '{}')
 		ORDER BY p.created_at ` + fq.Sort + `, p.id ` + fq.Sort + `

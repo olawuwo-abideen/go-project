@@ -1,5 +1,84 @@
 basePath: /v1
 definitions:
+  main.AdminHealthResponse:
+    properties:
+      database:
+        type: string
+      database_latency_ms:
+        type: number
+      environment:
+        type: string
+      goroutines:
+        type: integer
+      image_storage:
+        type: string
+      memory_mb:
+        type: integer
+      redis:
+        type: string
+      status:
+        description: ok or degraded
+        type: string
+      uptime_seconds:
+        type: integer
+      version:
+        type: string
+    type: object
+  main.AdminLoginPayload:
+    properties:
+      email:
+        example: admin@example.com
+        maxLength: 255
+        type: string
+      password:
+        maxLength: 200
+        type: string
+    required:
+    - email
+    - password
+    type: object
+  main.AdminLoginResponse:
+    properties:
+      expires_at:
+        type: string
+      token:
+        type: string
+    type: object
+  main.AdminUpdateUserPayload:
+    properties:
+      bio:
+        example: ""
+        maxLength: 500
+        type: string
+      firstname:
+        example: John
+        maxLength: 100
+        minLength: 1
+        type: string
+      lastname:
+        example: Doe
+        maxLength: 100
+        minLength: 1
+        type: string
+      role:
+        enum:
+        - user
+        - moderator
+        - admin
+        example: user
+        type: string
+      status:
+        description: active lifts a suspension or ban
+        enum:
+        - active
+        example: active
+        type: string
+      username:
+        example: johndoe
+        maxLength: 100
+        minLength: 1
+        type: string
+    type: object
   main.CommentPayload:
     properties:
       content:
@@ -133,6 +212,8 @@ definitions:
         type: string
       id:
         type: integer
+      is_private:
+        type: boolean
       lastname:
         type: string
       profile_image_url:
@@ -154,8 +235,13 @@ definitions:
         type: string
       firstname:
         type: string
+      follow_status:
+        description: none, requested or following
+        type: string
       id:
         type: integer
+      is_private:
+        type: boolean
       lastname:
         type: string
       profile_image_url:
@@ -164,6 +250,15 @@ definitions:
         type: string
       uuid:
         type: string
+    type: object
+  main.ReasonPayload:
+    properties:
+      reason:
+        example: Breaks the community rules
+        maxLength: 500
+        type: string
+    required:
+    - reason
     type: object
   main.RegisterUserPayload:
     properties:
@@ -223,6 +318,26 @@ definitions:
     required:
     - reason
     type: object
+  main.ReportUserPayload:
+    properties:
+      details:
+        example: Sending me abusive comments
+        maxLength: 500
+        type: string
+      reason:
+        enum:
+        - spam
+        - harassment
+        - hate
+        - violence
+        - nudity
+        - impersonation
+        - other
+        example: harassment
+        type: string
+    required:
+    - reason
+    type: object
   main.ResetPasswordPayload:
     properties:
       password:
@@ -236,6 +351,31 @@ definitions:
     required:
     - password
     - token
+    type: object
+  main.SuspendUserPayload:
+    properties:
+      days:
+        example: 7
+        maximum: 365
+        minimum: 1
+        type: integer
+      reason:
+        example: Repeated spam
+        maxLength: 500
+        type: string
+    required:
+    - days
+    - reason
+    type: object
+  main.UpdateFeatureFlagPayload:
+    properties:
+      enabled:
+        description: A pointer, so leaving it out is an error and not the same as
+          false
+        example: false
+        type: boolean
+    required:
+    - enabled
     type: object
   main.UpdatePostPayload:
     properties:
@@ -282,6 +422,23 @@ definitions:
         minLength: 1
         type: string
     type: object
+  main.UpdateReportPayload:
+    properties:
+      note:
+        example: Warned the user
+        maxLength: 1000
+        type: string
+      status:
+        enum:
+        - pending
+        - reviewing
+        - resolved
+        - dismissed
+        example: resolved
+        type: string
+    required:
+    - status
+    type: object
   main.VerifyEmailPayload:
     properties:
       token:
@@ -300,6 +457,199 @@ definitions:
     required:
     - code
     - two_factor_token
+    type: object
+  main.VisibilityPayload:
+    properties:
+      visibility:
+        enum:
+        - public
+        - private
+        example: private
+        type: string
+    required:
+    - visibility
+    type: object
+  main.VisibilityResponse:
+    properties:
+      visibility:
+        type: string
+    type: object
+  store.AdminComment:
+    properties:
+      content:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      likes_count:
+        type: integer
+      parent_id:
+        type: integer
+      post_id:
+        type: integer
+      removed_at:
+        type: string
+      removed_reason:
+        type: string
+      reports_count:
+        type: integer
+      user:
+        $ref: '#/definitions/store.Author'
+    type: object
+  store.AdminPost:
+    properties:
+      comments_count:
+        type: integer
+      content:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      likes_count:
+        type: integer
+      removed_at:
+        type: string
+      removed_reason:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+      user:
+        $ref: '#/definitions/store.Author'
+    type: object
+  store.AdminReport:
+    properties:
+      admin_note:
+        type: string
+      comment_id:
+        type: integer
+      content:
+        description: the comment that was reported
+        type: string
+      created_at:
+        type: string
+      details:
+        type: string
+      id:
+        type: string
+      post_id:
+        type: integer
+      reason:
+        type: string
+      reported_user:
+        $ref: '#/definitions/store.Author'
+      reporter:
+        $ref: '#/definitions/store.Author'
+      status:
+        type: string
+      type:
+        type: string
+    type: object
+  store.AdminUser:
+    properties:
+      banned_at:
+        type: string
+      bio:
+        type: string
+      created_at:
+        type: string
+      email:
+        type: string
+      firstname:
+        type: string
+      id:
+        type: integer
+      is_private:
+        type: boolean
+      lastname:
+        type: string
+      moderation_reason:
+        type: string
+      role:
+        type: string
+      status:
+        description: active, unverified, suspended or banned
+        type: string
+      suspended_until:
+        type: string
+      two_factor_enabled:
+        type: boolean
+      username:
+        type: string
+      uuid:
+        type: string
+    type: object
+  store.AdminUserDetails:
+    properties:
+      banned_at:
+        type: string
+      bio:
+        type: string
+      comments_count:
+        type: integer
+      created_at:
+        type: string
+      email:
+        type: string
+      firstname:
+        type: string
+      followers_count:
+        type: integer
+      following_count:
+        type: integer
+      id:
+        type: integer
+      is_private:
+        type: boolean
+      lastname:
+        type: string
+      moderation_reason:
+        type: string
+      posts_count:
+        type: integer
+      removed_comments_count:
+        type: integer
+      removed_posts_count:
+        type: integer
+      reports_against_count:
+        type: integer
+      role:
+        type: string
+      status:
+        description: active, unverified, suspended or banned
+        type: string
+      suspended_until:
+        type: string
+      two_factor_enabled:
+        type: boolean
+      username:
+        type: string
+      uuid:
+        type: string
+    type: object
+  store.AuditLog:
+    properties:
+      action:
+        type: string
+      admin_email:
+        type: string
+      created_at:
+        type: string
+      details:
+        type: object
+      id:
+        type: integer
+      ip:
+        type: string
+      target_id:
+        type: string
+      target_type:
+        type: string
     type: object
   store.Author:
     properties:
@@ -335,6 +685,61 @@ definitions:
         $ref: '#/definitions/store.Author'
       user_id:
         type: integer
+    type: object
+  store.DailyMetrics:
+    properties:
+      comments:
+        type: integer
+      date:
+        type: string
+      likes:
+        type: integer
+      posts:
+        type: integer
+      reports:
+        type: integer
+      signups:
+        type: integer
+    type: object
+  store.DashboardStats:
+    properties:
+      banned_users:
+        type: integer
+      new_users_7_days:
+        type: integer
+      new_users_today:
+        type: integer
+      pending_reports:
+        type: integer
+      removed_comments:
+        type: integer
+      removed_posts:
+        type: integer
+      suspended_users:
+        type: integer
+      total_comments:
+        type: integer
+      total_likes:
+        type: integer
+      total_posts:
+        type: integer
+      total_users:
+        type: integer
+      unverified_users:
+        type: integer
+    type: object
+  store.FeatureFlag:
+    properties:
+      description:
+        type: string
+      enabled:
+        type: boolean
+      id:
+        type: integer
+      key:
+        type: string
+      updated_at:
+        type: string
     type: object
   store.Post:
     properties:
@@ -443,6 +848,23 @@ definitions:
       uuid:
         type: string
     type: object
+  store.UserReport:
+    properties:
+      created_at:
+        type: string
+      details:
+        type: string
+      id:
+        type: integer
+      reason:
+        type: string
+      reported_user:
+        $ref: '#/definitions/store.Author'
+      reported_user_id:
+        type: integer
+      status:
+        type: string
+    type: object
 info:
   contact:
     email: support@swagger.io
@@ -455,6 +877,765 @@ info:
   termsOfService: http://swagger.io/terms/
   title: SocialMedia API
 paths:
+  /admin/audit-logs:
+    get:
+      description: Everything admins have done, newest first
+      parameters:
+      - description: Only this action, such as user.ban
+        in: query
+        name: action
+        type: string
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.AuditLog'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Get audit logs
+      tags:
+      - Admin
+  /admin/comments:
+    get:
+      description: Includes private and removed ones, newest first
+      parameters:
+      - description: Words to look for
+        in: query
+        name: search
+        type: string
+      - description: visible or removed
+        in: query
+        name: status
+        type: string
+      - description: Only this user
+        in: query
+        name: user_id
+        type: integer
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.AdminComment'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: List comments
+      tags:
+      - Admin
+  /admin/comments/{commentID}/remove:
+    post:
+      consumes:
+      - application/json
+      description: Hides the comment from everyone, and resolves the open reports
+        about it
+      parameters:
+      - description: Comment ID
+        in: path
+        name: commentID
+        required: true
+        type: integer
+      - description: Why
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.ReasonPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "409":
+          description: Already removed
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Remove a comment
+      tags:
+      - Admin
+  /admin/dashboard/stats:
+    get:
+      description: Totals for the top of a dashboard
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.DashboardStats'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Platform statistics
+      tags:
+      - Admin
+  /admin/feature-flags:
+    get:
+      description: The parts of the app you can turn on and off
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.FeatureFlag'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Get feature flags
+      tags:
+      - Admin
+  /admin/feature-flags/{flagID}:
+    patch:
+      consumes:
+      - application/json
+      description: Takes effect straight away, with no restart
+      parameters:
+      - description: Flag ID
+        in: path
+        name: flagID
+        required: true
+        type: integer
+      - description: On or off
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.UpdateFeatureFlagPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.FeatureFlag'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Update a feature flag
+      tags:
+      - Admin
+  /admin/health:
+    get:
+      description: Checks the database and Redis, and shows how the server is doing
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AdminHealthResponse'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Platform health
+      tags:
+      - Admin
+  /admin/login:
+    post:
+      consumes:
+      - application/json
+      description: Uses ADMIN_EMAIL and ADMIN_PASSWORD from .env. This is separate
+        from user accounts.
+      parameters:
+      - description: Admin email and password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.AdminLoginPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AdminLoginResponse'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "429":
+          description: Too many attempts
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+        "503":
+          description: Admin login is not set up
+          schema: {}
+      summary: Admin login
+      tags:
+      - Admin
+  /admin/logout:
+    post:
+      description: The admin token stops working straight away
+      responses:
+        "204":
+          description: Logged out
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Admin logout
+      tags:
+      - Admin
+  /admin/metrics:
+    get:
+      description: Signups, posts, comments, likes and reports for each day, ready
+        for a chart
+      parameters:
+      - description: 1 to 90 (default 7)
+        in: query
+        name: days
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.DailyMetrics'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Platform metrics
+      tags:
+      - Admin
+  /admin/posts:
+    get:
+      description: Includes private and removed ones, newest first
+      parameters:
+      - description: Words to look for
+        in: query
+        name: search
+        type: string
+      - description: visible or removed
+        in: query
+        name: status
+        type: string
+      - description: Only this user
+        in: query
+        name: user_id
+        type: integer
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.AdminPost'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: List posts
+      tags:
+      - Admin
+  /admin/posts/{postID}/remove:
+    post:
+      consumes:
+      - application/json
+      description: Hides the post from everyone, including its author. It stays in
+        the database as a record.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postID
+        required: true
+        type: integer
+      - description: Why
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.ReasonPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "409":
+          description: Already removed
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Remove a post
+      tags:
+      - Admin
+  /admin/reports:
+    get:
+      description: Reports against users and comments, oldest first
+      parameters:
+      - description: user or comment
+        in: query
+        name: type
+        type: string
+      - description: pending, reviewing, resolved or dismissed
+        in: query
+        name: status
+        type: string
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.AdminReport'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Get reported content
+      tags:
+      - Admin
+  /admin/reports/{reportID}:
+    get:
+      description: The ID looks like user-4 or comment-4
+      parameters:
+      - description: Report ID, such as user-4
+        in: path
+        name: reportID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.AdminReport'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Get report details
+      tags:
+      - Admin
+    patch:
+      consumes:
+      - application/json
+      description: Changes the status. The person who sent the report can see the
+        status, but not the note.
+      parameters:
+      - description: Report ID, such as user-4
+        in: path
+        name: reportID
+        required: true
+        type: string
+      - description: New status
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.UpdateReportPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.AdminReport'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Update a report
+      tags:
+      - Admin
+  /admin/users:
+    get:
+      description: Newest first
+      parameters:
+      - description: Username, email or name
+        in: query
+        name: search
+        type: string
+      - description: active, unverified, suspended or banned
+        in: query
+        name: status
+        type: string
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.AdminUser'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: List users
+      tags:
+      - Admin
+  /admin/users/{userID}:
+    get:
+      description: Includes how many posts, followers and reports they have
+      parameters:
+      - description: User ID
+        in: path
+        name: userID
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.AdminUserDetails'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Get user details
+      tags:
+      - Admin
+    patch:
+      consumes:
+      - application/json
+      description: Changes only the fields you send. Send status active to lift a
+        suspension or a ban.
+      parameters:
+      - description: User ID
+        in: path
+        name: userID
+        required: true
+        type: integer
+      - description: Fields to change
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.AdminUpdateUserPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.AdminUserDetails'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "409":
+          description: Username already taken
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Update a user
+      tags:
+      - Admin
+  /admin/users/{userID}/ban:
+    post:
+      consumes:
+      - application/json
+      description: Logs them out everywhere, stops them logging in, and hides their
+        profile, posts and comments
+      parameters:
+      - description: User ID
+        in: path
+        name: userID
+        required: true
+        type: integer
+      - description: Why
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.ReasonPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.AdminUserDetails'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "409":
+          description: Already banned
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Ban a user
+      tags:
+      - Admin
+  /admin/users/{userID}/suspend:
+    post:
+      consumes:
+      - application/json
+      description: Logs them out everywhere, and stops them logging in for a number
+        of days
+      parameters:
+      - description: User ID
+        in: path
+        name: userID
+        required: true
+        type: integer
+      - description: How long, and why
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.SuspendUserPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.AdminUserDetails'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "409":
+          description: Already banned
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - AdminAuth: []
+      summary: Suspend a user
+      tags:
+      - Admin
   /auth/forget-password:
     post:
       consumes:
@@ -515,6 +1696,9 @@ paths:
           schema: {}
         "401":
           description: Unauthorized
+          schema: {}
+        "403":
+          description: Suspended or banned
           schema: {}
         "500":
           description: Internal Server Error
@@ -1511,11 +2695,42 @@ paths:
       summary: Fetches a user profile
       tags:
       - Users
+  /users/{userID}/block:
+    put:
+      description: You stop following each other, and neither of you can see the other's
+        profile, posts or comments
+      parameters:
+      - description: User ID
+        in: path
+        name: userID
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: User blocked
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Block a user
+      tags:
+      - Users
   /users/{userID}/follow:
     put:
       consumes:
       - application/json
-      description: Follows a user by ID
+      description: Follows a user by ID. For a private account, this sends a follow
+        request instead.
       parameters:
       - description: User ID
         in: path
@@ -1525,6 +2740,12 @@ paths:
       produces:
       - application/json
       responses:
+        "202":
+          description: Follow request sent
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "204":
           description: User followed
           schema:
@@ -1572,6 +2793,9 @@ paths:
         "401":
           description: Unauthorized
           schema: {}
+        "403":
+          description: Private account
+          schema: {}
         "404":
           description: Not Found
           schema: {}
@@ -1614,6 +2838,9 @@ paths:
           schema: {}
         "401":
           description: Unauthorized
+          schema: {}
+        "403":
+          description: Private account
           schema: {}
         "404":
           description: Not Found
@@ -1670,6 +2897,9 @@ paths:
         "401":
           description: Unauthorized
           schema: {}
+        "403":
+          description: Private account
+          schema: {}
         "404":
           description: User not found
           schema: {}
@@ -1681,11 +2911,82 @@ paths:
       summary: Get all posts by a user
       tags:
       - Posts
+  /users/{userID}/report:
+    post:
+      consumes:
+      - application/json
+      description: 'You can report a user once. Reasons: spam, harassment, hate, violence,
+        nudity, impersonation, other.'
+      parameters:
+      - description: User ID
+        in: path
+        name: userID
+        required: true
+        type: integer
+      - description: Why you are reporting them
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.ReportUserPayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/store.UserReport'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "409":
+          description: Already reported
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Report a user
+      tags:
+      - Users
+  /users/{userID}/unblock:
+    put:
+      description: Removes your block. It does not bring back the old follows.
+      parameters:
+      - description: User ID
+        in: path
+        name: userID
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: User unblocked
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Unblock a user
+      tags:
+      - Users
   /users/{userID}/unfollow:
     put:
       consumes:
       - application/json
-      description: Unfollow a user by ID
+      description: Unfollow a user by ID, or cancel your follow request
       parameters:
       - description: User ID
         in: path
@@ -1843,6 +3144,41 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Update my profile
+      tags:
+      - Profile
+  /users/me/blocked:
+    get:
+      description: Newest first
+      parameters:
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.Author'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: List the users I have blocked
       tags:
       - Profile
   /users/me/confirm-2fa:
@@ -2033,6 +3369,99 @@ paths:
       summary: Turn on 2FA
       tags:
       - Profile
+  /users/me/follow-requests:
+    get:
+      description: People waiting to follow your private account, oldest first
+      parameters:
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.Author'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: List my follow requests
+      tags:
+      - Profile
+  /users/me/follow-requests/{userID}/accept:
+    put:
+      description: Lets this person follow you
+      parameters:
+      - description: ID of the person who asked
+        in: path
+        name: userID
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Accept a follow request
+      tags:
+      - Profile
+  /users/me/follow-requests/{userID}/decline:
+    put:
+      description: Removes the request. The person is not told.
+      parameters:
+      - description: ID of the person who asked
+        in: path
+        name: userID
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Decline a follow request
+      tags:
+      - Profile
   /users/me/posts:
     get:
       description: Returns the posts written by the logged-in user, newest first
@@ -2150,7 +3579,115 @@ paths:
       summary: Update my profile image
       tags:
       - Profile
+  /users/me/reports:
+    get:
+      description: Your reports against users, newest first
+      parameters:
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.UserReport'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: List the reports I submitted
+      tags:
+      - Profile
+  /users/me/reports/{reportID}:
+    get:
+      description: Returns the report only if you sent it
+      parameters:
+      - description: Report ID
+        in: path
+        name: reportID
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.UserReport'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get one report I submitted
+      tags:
+      - Profile
+  /users/me/visibility:
+    patch:
+      consumes:
+      - application/json
+      description: Only your followers can see a private account's posts, and new
+        followers need your permission. Going public accepts everyone who is waiting.
+      parameters:
+      - description: public or private
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.VisibilityPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.VisibilityResponse'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Make my account private or public
+      tags:
+      - Profile
 securityDefinitions:
+  AdminAuth:
+    description: 'For the Admin endpoints: "Bearer", a space, then the token from
+      /admin/login'
+    in: header
+    name: Authorization
+    type: apiKey
   ApiKeyAuth:
     description: Type "Bearer" then a space, then your token
     in: header

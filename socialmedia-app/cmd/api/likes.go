@@ -91,7 +91,7 @@ func (app *application) getPostLikesHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	users, err := app.store.Likes.GetUsers(r.Context(), getPostFromCtx(r).ID, page)
+	users, err := app.store.Likes.GetUsers(r.Context(), getPostFromCtx(r).ID, getUserFromContext(r).ID, page)
 	app.sendList(w, r, users, err)
 }
 

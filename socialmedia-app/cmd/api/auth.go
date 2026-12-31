@@ -144,6 +144,7 @@ type LoginResponse struct {
 //	@Success		201		{object}	LoginResponse			"Logged in"
 //	@Failure		400		{object}	error
 //	@Failure		401		{object}	error
+//	@Failure		403		{object}	error	"Suspended or banned"
 //	@Failure		500		{object}	error
 //	@Router			/auth/login [post]
 func (app *application) createTokenHandler(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +163,7 @@ func (app *application) createTokenHandler(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		switch err {
 		case store.ErrNotFound:
-			app.unauthorizedErrorResponse(w, r, err)
+			app.invalidCredentialsResponse(w, r, err)
 		default:
 			app.internalServerError(w, r, err)
 		}
@@ -170,7 +171,7 @@ func (app *application) createTokenHandler(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := user.Password.Compare(payload.Password); err != nil {
-		app.unauthorizedErrorResponse(w, r, err)
+		app.invalidCredentialsResponse(w, r, err)
 		return
 	}
 
@@ -201,6 +202,10 @@ func (app *application) createTokenHandler(w http.ResponseWriter, r *http.Reques
 
 // finishLogin starts a session and sends the login token.
 func (app *application) finishLogin(w http.ResponseWriter, r *http.Request, userID int64) {
+	if !app.checkAccountStatus(w, r, userID) {
+		return
+	}
+
 	// save the login, so it can be ended by logout or a password reset
 	sessionID := uuid.New().String()
 	if err := app.store.Sessions.Create(r.Context(), sessionID, userID, app.config.auth.token.exp); err != nil {

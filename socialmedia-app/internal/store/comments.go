@@ -26,22 +26,23 @@ type CommentStore struct {
 }
 
 // selectComments is the start of every query that reads comments.
-// $1 is always the logged-in user, for liked_by_me.
+// $1 is always the logged-in user, for liked_by_me. Removed comments, and
+// comments by banned users, are left out.
 const selectComments = `
 	SELECT c.id, c.post_id, c.parent_id, c.user_id, c.content, c.created_at,
 		u.id, u.username, u.first_name, u.last_name,
 		(SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id = c.id) AS likes_count,
 		EXISTS (SELECT 1 FROM comment_likes l WHERE l.comment_id = c.id AND l.user_id = $1) AS liked_by_me,
-		(SELECT COUNT(*) FROM comments r WHERE r.parent_id = c.id) AS replies_count
+		(SELECT COUNT(*) FROM comments r WHERE r.parent_id = c.id AND r.removed_at IS NULL) AS replies_count
 	FROM comments c
-	JOIN users u ON u.id = c.user_id
+	JOIN users u ON u.id = c.user_id AND u.banned_at IS NULL AND c.removed_at IS NULL
 `
 
 // GetByPostID returns the comments on a post, newest first. Replies are not
 // included: each comment has a replies_count, and GetReplies loads them.
 func (s *CommentStore) GetByPostID(ctx context.Context, postID, viewerID int64, page Page) ([]Comment, error) {
 	query := selectComments + `
-		WHERE c.post_id = $2 AND c.parent_id IS NULL
+		WHERE c.post_id = $2 AND c.parent_id IS NULL AND NOT is_blocked($1, c.user_id)
 		ORDER BY c.created_at DESC, c.id DESC
 		LIMIT $3 OFFSET $4
 	`
@@ -52,7 +53,7 @@ func (s *CommentStore) GetByPostID(ctx context.Context, postID, viewerID int64, 
 // GetReplies returns the replies to a comment, oldest first, so they read like a conversation.
 func (s *CommentStore) GetReplies(ctx context.Context, commentID, viewerID int64, page Page) ([]Comment, error) {
 	query := selectComments + `
-		WHERE c.parent_id = $2
+		WHERE c.parent_id = $2 AND NOT is_blocked($1, c.user_id)
 		ORDER BY c.created_at, c.id
 		LIMIT $3 OFFSET $4
 	`
@@ -60,9 +61,10 @@ func (s *CommentStore) GetReplies(ctx context.Context, commentID, viewerID int64
 	return s.list(ctx, query, viewerID, commentID, page.Limit, page.Offset)
 }
 
-// GetByID only finds the comment if it belongs to that post.
+// GetByID only finds the comment if it belongs to that post, and neither
+// the viewer nor its author has blocked the other.
 func (s *CommentStore) GetByID(ctx context.Context, postID, commentID, viewerID int64) (*Comment, error) {
-	comments, err := s.list(ctx, selectComments+`WHERE c.id = $2 AND c.post_id = $3`, viewerID, commentID, postID)
+	comments, err := s.list(ctx, selectComments+`WHERE c.id = $2 AND c.post_id = $3 AND NOT is_blocked($1, c.user_id)`, viewerID, commentID, postID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +81,7 @@ func (s *CommentStore) CountByPostID(ctx context.Context, postID int64) (int, er
 	defer cancel()
 
 	var count int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments WHERE post_id = $1`, postID).Scan(&count)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments WHERE post_id = $1 AND removed_at IS NULL`, postID).Scan(&count)
 	return count, err
 }
 

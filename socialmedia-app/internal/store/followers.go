@@ -58,29 +58,29 @@ func (s *FollowerStore) Unfollow(ctx context.Context, followedID, userID int64) 
 }
 
 // GetFollowers returns the people who follow this user, newest first.
-func (s *FollowerStore) GetFollowers(ctx context.Context, userID int64, page Page) ([]Author, error) {
+func (s *FollowerStore) GetFollowers(ctx context.Context, userID, viewerID int64, page Page) ([]Author, error) {
 	query := `
 		SELECT u.id, u.username, u.first_name, u.last_name
 		FROM followers f
 		JOIN users u ON u.id = f.user_id
-		WHERE f.follower_id = $1
+		WHERE f.follower_id = $1 AND NOT is_blocked($4, u.id)
 		ORDER BY f.created_at DESC, u.id DESC
 		LIMIT $2 OFFSET $3
 	`
 
-	return queryAuthors(ctx, s.db, query, userID, page.Limit, page.Offset)
+	return queryAuthors(ctx, s.db, query, userID, page.Limit, page.Offset, viewerID)
 }
 
 // GetFollowing returns the people this user follows, newest first.
-func (s *FollowerStore) GetFollowing(ctx context.Context, userID int64, page Page) ([]Author, error) {
+func (s *FollowerStore) GetFollowing(ctx context.Context, userID, viewerID int64, page Page) ([]Author, error) {
 	query := `
 		SELECT u.id, u.username, u.first_name, u.last_name
 		FROM followers f
 		JOIN users u ON u.id = f.follower_id
-		WHERE f.user_id = $1
+		WHERE f.user_id = $1 AND NOT is_blocked($4, u.id)
 		ORDER BY f.created_at DESC, u.id DESC
 		LIMIT $2 OFFSET $3
 	`
 
-	return queryAuthors(ctx, s.db, query, userID, page.Limit, page.Offset)
+	return queryAuthors(ctx, s.db, query, userID, page.Limit, page.Offset, viewerID)
 }

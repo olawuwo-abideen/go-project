@@ -49,11 +49,12 @@ func (s *PostStore) GetUserFeed(ctx context.Context, userID int64, fq PaginatedF
 			(SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes_count,
 			EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS liked_by_me
 		FROM posts p
-		LEFT JOIN comments c ON c.post_id = p.id
+		LEFT JOIN comments c ON c.post_id = p.id AND c.removed_at IS NULL
 		JOIN users u ON u.id = p.user_id
 		WHERE (p.user_id = $1 OR p.user_id IN (
 			SELECT follower_id FROM followers WHERE user_id = $1
 		)) AND
+			can_see_posts($1, p.user_id) AND p.removed_at IS NULL AND
 			(p.title ILIKE '%' || $4 || '%' OR p.content ILIKE '%' || $4 || '%') AND
 			(p.tags @> $5 OR $5 = '{}')
 		GROUP BY p.id, u.id
@@ -139,7 +140,7 @@ func (s *PostStore) GetByID(ctx context.Context, id int64) (*Post, error) {
 			u.id, u.username, u.first_name, u.last_name
 		FROM posts p
 		JOIN users u ON u.id = p.user_id
-		WHERE p.id = $1
+		WHERE p.id = $1 AND p.removed_at IS NULL
 	`
 
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)

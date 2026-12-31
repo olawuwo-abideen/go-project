@@ -39,6 +39,11 @@ const version = "1.1.0"
 // @in							header
 // @name						Authorization
 // @description					Type "Bearer" then a space, then your token
+//
+// @securityDefinitions.apikey	AdminAuth
+// @in							header
+// @name						Authorization
+// @description					For the Admin endpoints: "Bearer", a space, then the token from /admin/login
 func main() {
 	_ = godotenv.Load()
 	cfg := config{
@@ -84,12 +89,25 @@ func main() {
 			TimeFrame:            time.Second * 5,
 			Enabled:              env.GetBool("RATE_LIMITER_ENABLED", true),
 		},
-		s3Bucket: env.GetString("S3_BUCKET", ""),
+		s3Bucket:   env.GetString("S3_BUCKET", ""),
+		trustProxy: env.GetBool("TRUST_PROXY", false),
+		admin: adminConfig{
+			email:    env.GetString("ADMIN_EMAIL", ""),
+			password: env.GetString("ADMIN_PASSWORD", ""),
+		},
 	}
 
 	// Logger
 	logger := zap.Must(zap.NewProduction()).Sugar()
 	defer logger.Sync()
+
+	// Admin login
+	switch {
+	case cfg.admin.email == "" && cfg.admin.password == "":
+		logger.Warn("ADMIN_EMAIL and ADMIN_PASSWORD are not set, so the admin area is off")
+	case cfg.admin.email == "" || len(cfg.admin.password) < 10:
+		logger.Fatal("set both ADMIN_EMAIL and ADMIN_PASSWORD, with a password of at least 10 characters")
+	}
 
 	// Main Database
 	db, err := db.New(
@@ -162,6 +180,9 @@ func main() {
 		authenticator: jwtAuthenticator,
 		rateLimiter:   rateLimiter,
 		images:        imageStorage,
+
+		// 10 tries every 15 minutes from one address
+		adminLoginLimiter: ratelimiter.NewFixedWindowLimiter(10, 15*time.Minute),
 	}
 
 	// Metrics collected

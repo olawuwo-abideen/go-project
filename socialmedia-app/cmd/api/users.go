@@ -46,6 +46,16 @@ func (app *application) getUserHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	rel, err := app.store.Relationships.Get(r.Context(), getUserFromContext(r).ID, userID)
+	if err != nil {
+		app.notFoundOr500(w, r, err)
+		return
+	}
+	if rel.Blocked {
+		app.notFoundResponse(w, r, store.ErrNotFound)
+		return
+	}
+
 	// Only send what other people are allowed to see
 	res := PublicProfileResponse{
 		ID:              user.ID,
@@ -55,6 +65,8 @@ func (app *application) getUserHandler(w http.ResponseWriter, r *http.Request) {
 		LastName:        user.LastName,
 		Bio:             user.Bio,
 		ProfileImageURL: app.imageURL(r.Context(), user.ProfileImage),
+		IsPrivate:       rel.IsPrivate,
+		FollowStatus:    rel.FollowStatus,
 		CreatedAt:       user.CreatedAt,
 	}
 
@@ -66,11 +78,12 @@ func (app *application) getUserHandler(w http.ResponseWriter, r *http.Request) {
 // FollowUser godoc
 //
 //	@Summary		Follows a user
-//	@Description	Follows a user by ID
+//	@Description	Follows a user by ID. For a private account, this sends a follow request instead.
 //	@Tags			Users
 //	@Accept			json
 //	@Produce		json
 //	@Param			userID	path		int		true	"User ID"
+//	@Success		202		{object}	map[string]string	"Follow request sent"
 //	@Success		204		{string}	string	"User followed"
 //	@Failure		400		{object}	error	"User payload missing"
 //	@Failure		404		{object}	error	"User not found"
@@ -92,6 +105,28 @@ func (app *application) followUserHandler(w http.ResponseWriter, r *http.Request
 
 	ctx := r.Context()
 
+	rel, err := app.store.Relationships.Get(ctx, followerUser.ID, followedID)
+	if err != nil {
+		app.notFoundOr500(w, r, err)
+		return
+	}
+	if rel.Blocked {
+		app.notFoundResponse(w, r, store.ErrNotFound)
+		return
+	}
+
+	// A private account has to say yes first
+	if rel.IsPrivate && rel.FollowStatus != store.FollowStatusFollowing {
+		if err := app.store.Relationships.RequestFollow(ctx, followerUser.ID, followedID); err != nil {
+			app.notFoundOr500(w, r, err)
+			return
+		}
+		if err := app.jsonResponse(w, http.StatusAccepted, map[string]string{"message": "follow request sent"}); err != nil {
+			app.internalServerError(w, r, err)
+		}
+		return
+	}
+
 	if err := app.store.Followers.Follow(ctx, followedID, followerUser.ID); err != nil {
 		switch err {
 		case store.ErrConflict:
@@ -112,7 +147,7 @@ func (app *application) followUserHandler(w http.ResponseWriter, r *http.Request
 // UnfollowUser godoc
 //
 //	@Summary		Unfollow a user
-//	@Description	Unfollow a user by ID
+//	@Description	Unfollow a user by ID, or cancel your follow request
 //	@Tags			Users
 //	@Accept			json
 //	@Produce		json
@@ -131,6 +166,13 @@ func (app *application) unfollowUserHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	ctx := r.Context()
+
+	// Cancel the request, if there is one
+	err = app.store.Relationships.DeleteFollowRequest(ctx, followerUser.ID, unfollowedID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		app.internalServerError(w, r, err)
+		return
+	}
 
 	if err := app.store.Followers.Unfollow(ctx, unfollowedID, followerUser.ID); err != nil {
 		app.internalServerError(w, r, err)

@@ -39,6 +39,7 @@ type ProfileResponse struct {
 	DOB              string `json:"dob"`
 	ProfileImageURL  string `json:"profile_image_url"`
 	TwoFactorEnabled bool   `json:"two_factor_enabled"`
+	IsPrivate        bool   `json:"is_private"`
 	CreatedAt        string `json:"created_at"`
 	UpdatedAt        string `json:"updated_at"`
 }
@@ -52,6 +53,8 @@ type PublicProfileResponse struct {
 	LastName        string `json:"lastname"`
 	Bio             string `json:"bio"`
 	ProfileImageURL string `json:"profile_image_url"`
+	IsPrivate       bool   `json:"is_private"`
+	FollowStatus    string `json:"follow_status"` // none, requested or following
 	CreatedAt       string `json:"created_at"`
 }
 
@@ -299,6 +302,7 @@ func (app *application) sendCurrentProfile(w http.ResponseWriter, r *http.Reques
 		DOB:              p.DOB,
 		ProfileImageURL:  app.imageURL(ctx, p.ProfileImage),
 		TwoFactorEnabled: p.TwoFactorEnabled,
+		IsPrivate:        p.IsPrivate,
 		CreatedAt:        p.CreatedAt,
 		UpdatedAt:        p.UpdatedAt,
 	}
