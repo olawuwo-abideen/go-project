@@ -5,27 +5,17 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/mailer"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/store"
 )
 
 const (
-	maxImageBytes   = 5 << 20 // 5 MB
 	deletionCodeExp = 10 * time.Minute
 )
-
-// imageTypes lists the images we accept, and the file ending for each one.
-var imageTypes = map[string]string{
-	"image/jpeg": ".jpg",
-	"image/png":  ".png",
-	"image/webp": ".webp",
-}
 
 // ProfileResponse is the logged-in user's own profile.
 type ProfileResponse struct {
@@ -152,29 +142,16 @@ func (app *application) updateCurrentUserProfileHandler(w http.ResponseWriter, r
 //	@Security		ApiKeyAuth
 //	@Router			/users/me/profile-image [put]
 func (app *application) updateProfileImageHandler(w http.ResponseWriter, r *http.Request) {
-	if app.images == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "image storage is not set up")
-		return
-	}
-
-	// Give slow connections more time than a normal request
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(50 * time.Second))
-	_ = rc.SetWriteDeadline(time.Now().Add(time.Minute))
-
-	data, contentType, err := readImage(w, r)
-	if err != nil {
-		app.badRequestResponse(w, r, err)
+	file, ok := app.readUpload(w, r, imageUpload)
+	if !ok {
 		return
 	}
 
 	ctx := r.Context()
 	user := getUserFromContext(r)
 
-	// A new name every time, so phones and browsers never show an old cached image
-	key := fmt.Sprintf("profile-images/%d/%s%s", user.ID, uuid.New().String(), imageTypes[contentType])
-
-	if err := app.images.Upload(ctx, key, contentType, data); err != nil {
+	key := file.key("profile-images", user.ID)
+	if err := app.images.Upload(ctx, key, file.contentType, file.data); err != nil {
 		app.internalServerError(w, r, err)
 		return
 	}
@@ -266,7 +243,7 @@ func (app *application) confirmAccountDeletionHandler(w http.ResponseWriter, r *
 	ctx := r.Context()
 	user := getUserFromContext(r)
 
-	imageKey, err := app.store.Profiles.DeleteAccount(ctx, user.ID, payload.Code)
+	fileKeys, err := app.store.Profiles.DeleteAccount(ctx, user.ID, payload.Code)
 	if errors.Is(err, store.ErrInvalidCode) {
 		app.badRequestResponse(w, r, err)
 		return
@@ -276,7 +253,7 @@ func (app *application) confirmAccountDeletionHandler(w http.ResponseWriter, r *
 		return
 	}
 
-	app.deleteImage(ctx, imageKey)
+	app.deleteImages(fileKeys)
 	app.clearUserCache(ctx, user.ID)
 	app.chatHub.StopUser(user.ID)
 	app.sendMessage(w, r, "your account has been deleted")
@@ -311,38 +288,6 @@ func (app *application) sendCurrentProfile(w http.ResponseWriter, r *http.Reques
 	if err := app.jsonResponse(w, http.StatusOK, res); err != nil {
 		app.internalServerError(w, r, err)
 	}
-}
-
-// readImage reads the uploaded file and checks that it really is an image.
-func readImage(w http.ResponseWriter, r *http.Request) ([]byte, string, error) {
-	// A little extra room for the form around the file
-	r.Body = http.MaxBytesReader(w, r.Body, maxImageBytes+64<<10)
-
-	file, _, err := r.FormFile("image")
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			return nil, "", errors.New("image must be 5 MB or smaller")
-		}
-		return nil, "", errors.New("send the picture as a form file called image")
-	}
-	defer file.Close()
-
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(data) > maxImageBytes {
-		return nil, "", errors.New("image must be 5 MB or smaller")
-	}
-
-	// Look at the contents, because a file name can be changed to anything
-	contentType := http.DetectContentType(data)
-	if _, ok := imageTypes[contentType]; !ok {
-		return nil, "", errors.New("image must be a JPEG, PNG or WebP")
-	}
-
-	return data, contentType, nil
 }
 
 // imageURL returns a temporary link to the image, or "" if there isn't one.

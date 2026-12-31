@@ -174,10 +174,13 @@ func (app *application) acceptFollowRequestHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	if err := app.store.Relationships.AcceptFollowRequest(r.Context(), getUserFromContext(r).ID, requesterID); err != nil {
+	user := getUserFromContext(r)
+	if err := app.store.Relationships.AcceptFollowRequest(r.Context(), user.ID, requesterID); err != nil {
 		app.notFoundOr500(w, r, err)
 		return
 	}
+
+	app.notify(r.Context(), store.NewNotification{UserID: requesterID, ActorID: user.ID, Type: store.NotificationFollowAccepted})
 
 	w.WriteHeader(http.StatusNoContent)
 }

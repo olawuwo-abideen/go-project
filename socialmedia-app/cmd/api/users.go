@@ -121,6 +121,8 @@ func (app *application) followUserHandler(w http.ResponseWriter, r *http.Request
 			app.notFoundOr500(w, r, err)
 			return
 		}
+		app.notify(ctx, store.NewNotification{UserID: followedID, ActorID: followerUser.ID, Type: store.NotificationFollowRequest})
+
 		if err := app.jsonResponse(w, http.StatusAccepted, map[string]string{"message": "follow request sent"}); err != nil {
 			app.internalServerError(w, r, err)
 		}
@@ -140,6 +142,8 @@ func (app *application) followUserHandler(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
+
+	app.notify(ctx, store.NewNotification{UserID: followedID, ActorID: followerUser.ID, Type: store.NotificationFollow})
 
 	w.WriteHeader(http.StatusNoContent)
 }

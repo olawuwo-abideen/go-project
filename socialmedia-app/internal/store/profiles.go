@@ -172,33 +172,39 @@ func (s *ProfileStore) CancelDeletionCode(ctx context.Context, userID int64) err
 	return err
 }
 
-// DeleteAccount checks the code, deletes everything the user owns and returns their image key.
-func (s *ProfileStore) DeleteAccount(ctx context.Context, userID int64, code string) (string, error) {
+// DeleteAccount checks the code and deletes everything the user owns. It returns the keys
+// of all their files, so those can be deleted from S3.
+func (s *ProfileStore) DeleteAccount(ctx context.Context, userID int64, code string) ([]string, error) {
 	if err := s.checkDeletionCode(ctx, userID, code); err != nil {
-		return "", err
+		return nil, err
 	}
 
-	var imageKey string
+	var fileKeys []string
 	err := withTx(s.db, ctx, func(tx *sql.Tx) error {
 		ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 		defer cancel()
 
+		// Followers, messages, sessions, reset tokens and codes go with the user (ON DELETE CASCADE)
 		queries := []string{
+			`DELETE FROM post_images WHERE post_id IN (SELECT id FROM posts WHERE user_id = $1) RETURNING image_key`,
+			`DELETE FROM messages WHERE sender_id = $1 AND attachment IS NOT NULL RETURNING attachment->>'key'`,
 			`DELETE FROM comments WHERE user_id = $1 OR post_id IN (SELECT id FROM posts WHERE user_id = $1)`,
 			`DELETE FROM posts WHERE user_id = $1`,
 			`DELETE FROM user_invitations WHERE user_id = $1`,
+			`DELETE FROM users WHERE id = $1 RETURNING profile_image`,
 		}
 		for _, query := range queries {
-			if _, err := tx.ExecContext(ctx, query, userID); err != nil {
+			keys, err := queryKeys(ctx, tx, query, userID)
+			if err != nil {
 				return err
 			}
+			fileKeys = append(fileKeys, keys...)
 		}
 
-		// Followers, sessions, reset tokens and codes go too (ON DELETE CASCADE)
-		return tx.QueryRowContext(ctx, `DELETE FROM users WHERE id = $1 RETURNING profile_image`, userID).Scan(&imageKey)
+		return nil
 	})
 
-	return imageKey, err
+	return fileKeys, err
 }
 
 func (s *ProfileStore) checkDeletionCode(ctx context.Context, userID int64, code string) error {

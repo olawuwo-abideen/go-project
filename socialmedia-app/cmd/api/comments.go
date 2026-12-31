@@ -138,7 +138,20 @@ func (app *application) deleteCommentHandler(w http.ResponseWriter, r *http.Requ
 //	@Security		ApiKeyAuth
 //	@Router			/posts/{id}/comments/{commentID}/like [put]
 func (app *application) likeCommentHandler(w http.ResponseWriter, r *http.Request) {
-	err := app.store.Comments.Like(r.Context(), getCommentFromCtx(r).ID, getUserFromContext(r).ID)
+	comment := getCommentFromCtx(r)
+	user := getUserFromContext(r)
+
+	err := app.store.Comments.Like(r.Context(), comment.ID, user.ID)
+	if err == nil {
+		app.notify(r.Context(), store.NewNotification{
+			UserID:    comment.UserID,
+			ActorID:   user.ID,
+			Type:      store.NotificationCommentLike,
+			PostID:    &comment.PostID,
+			CommentID: &comment.ID,
+		})
+	}
+
 	app.sendCommentLikes(w, r, err)
 }
 
@@ -180,7 +193,7 @@ func (app *application) unlikeCommentHandler(w http.ResponseWriter, r *http.Requ
 //	@Security		ApiKeyAuth
 //	@Router			/posts/{id}/comments/{commentID}/replies [post]
 func (app *application) replyToCommentHandler(w http.ResponseWriter, r *http.Request) {
-	app.createComment(w, r, &getCommentFromCtx(r).ID)
+	app.createComment(w, r, getCommentFromCtx(r))
 }
 
 // getRepliesHandler godoc
@@ -256,7 +269,7 @@ func (app *application) reportCommentHandler(w http.ResponseWriter, r *http.Requ
 }
 
 // createComment saves a comment, or a reply when parentID is set.
-func (app *application) createComment(w http.ResponseWriter, r *http.Request, parentID *int64) {
+func (app *application) createComment(w http.ResponseWriter, r *http.Request, parent *store.Comment) {
 	var payload CommentPayload
 	if err := readJSON(w, r, &payload); err != nil {
 		app.badRequestResponse(w, r, err)
@@ -274,16 +287,20 @@ func (app *application) createComment(w http.ResponseWriter, r *http.Request, pa
 	user := getUserFromContext(r)
 
 	comment := &store.Comment{
-		PostID:   getPostFromCtx(r).ID,
-		ParentID: parentID,
-		UserID:   user.ID,
-		Content:  payload.Content,
+		PostID:  getPostFromCtx(r).ID,
+		UserID:  user.ID,
+		Content: payload.Content,
 		User: store.Author{
-			ID:        user.ID,
-			Username:  user.Username,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
+			ID:           user.ID,
+			Username:     user.Username,
+			FirstName:    user.FirstName,
+			LastName:     user.LastName,
+			ProfileImage: store.FileKey(user.ProfileImage),
 		},
+	}
+
+	if parent != nil {
+		comment.ParentID = &parent.ID
 	}
 
 	err := app.store.Comments.Create(r.Context(), comment)
@@ -296,8 +313,26 @@ func (app *application) createComment(w http.ResponseWriter, r *http.Request, pa
 		return
 	}
 
+	app.notifyAboutComment(r, comment, parent)
+
 	if err := app.jsonResponse(w, http.StatusCreated, comment); err != nil {
 		app.internalServerError(w, r, err)
+	}
+}
+
+// notifyAboutComment tells the person being replied to, and the author of the post.
+// Someone who is both only hears once.
+func (app *application) notifyAboutComment(r *http.Request, comment, parent *store.Comment) {
+	n := store.NewNotification{ActorID: comment.UserID, PostID: &comment.PostID, CommentID: &comment.ID}
+
+	if parent != nil {
+		n.UserID, n.Type = parent.UserID, store.NotificationReply
+		app.notify(r.Context(), n)
+	}
+
+	if post := getPostFromCtx(r); parent == nil || parent.UserID != post.UserID {
+		n.UserID, n.Type = post.UserID, store.NotificationComment
+		app.notify(r.Context(), n)
 	}
 }
 

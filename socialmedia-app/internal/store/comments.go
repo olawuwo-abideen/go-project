@@ -30,7 +30,7 @@ type CommentStore struct {
 // comments by banned users, are left out.
 const selectComments = `
 	SELECT c.id, c.post_id, c.parent_id, c.user_id, c.content, c.created_at,
-		u.id, u.username, u.first_name, u.last_name,
+		u.id, u.username, u.first_name, u.last_name, u.profile_image,
 		(SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id = c.id) AS likes_count,
 		EXISTS (SELECT 1 FROM comment_likes l WHERE l.comment_id = c.id AND l.user_id = $1) AS liked_by_me,
 		(SELECT COUNT(*) FROM comments r WHERE r.parent_id = c.id AND r.removed_at IS NULL) AS replies_count
@@ -171,6 +171,7 @@ func (s *CommentStore) list(ctx context.Context, query string, args ...any) ([]C
 			&c.User.Username,
 			&c.User.FirstName,
 			&c.User.LastName,
+			&c.User.ProfileImage,
 			&c.LikesCount,
 			&c.LikedByMe,
 			&c.RepliesCount,

@@ -55,11 +55,13 @@ func (app *application) createPostHandler(w http.ResponseWriter, r *http.Request
 		Tags:     payload.Tags,
 		UserID:   user.ID,
 		Comments: []store.Comment{},
+		Images:   store.PostImages{},
 		User: store.Author{
-			ID:        user.ID,
-			Username:  user.Username,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
+			ID:           user.ID,
+			Username:     user.Username,
+			FirstName:    user.FirstName,
+			LastName:     user.LastName,
+			ProfileImage: store.FileKey(user.ProfileImage),
 		},
 	}
 	if post.Tags == nil {
@@ -147,7 +149,8 @@ func (app *application) sendPost(w http.ResponseWriter, r *http.Request, post *s
 func (app *application) deletePostHandler(w http.ResponseWriter, r *http.Request) {
 	post := getPostFromCtx(r)
 
-	if err := app.store.Posts.Delete(r.Context(), post.ID); err != nil {
+	imageKeys, err := app.store.Posts.Delete(r.Context(), post.ID)
+	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			app.notFoundResponse(w, r, err)
@@ -157,6 +160,7 @@ func (app *application) deletePostHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	app.deleteImages(imageKeys)
 	w.WriteHeader(http.StatusNoContent)
 }
 

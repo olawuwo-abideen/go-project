@@ -11,7 +11,7 @@ type Page struct {
 	Offset int
 }
 
-// queryAuthors runs a query that returns id, username, first_name and last_name.
+// queryAuthors runs a query that returns id, username, first_name, last_name and profile_image.
 func queryAuthors(ctx context.Context, db *sql.DB, query string, args ...any) ([]Author, error) {
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
@@ -25,7 +25,7 @@ func queryAuthors(ctx context.Context, db *sql.DB, query string, args ...any) ([
 	authors := []Author{}
 	for rows.Next() {
 		var a Author
-		if err := rows.Scan(&a.ID, &a.Username, &a.FirstName, &a.LastName); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.FirstName, &a.LastName, &a.ProfileImage); err != nil {
 			return nil, err
 		}
 		authors = append(authors, a)

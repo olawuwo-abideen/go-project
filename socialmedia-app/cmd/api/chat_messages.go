@@ -6,12 +6,15 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/go-playground/validator/v10"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/store"
 )
 
 var (
+	errEmptyMessage    = errors.New("the message is empty")
+	errLongMessage     = errors.New("the message is too long")
+	errLongClientID    = errors.New("client_id can have up to 64 characters")
 	errUnknownEvent    = errors.New("unknown event type")
 	errBadText         = errors.New("the message has a character that can't be saved")
 	errMessagesOff     = errors.New("this feature is turned off at the moment")
@@ -158,23 +161,14 @@ func (app *application) markConversationReadHandler(w http.ResponseWriter, r *ht
 // endpoint and the WebSocket both use it, so they follow the same rules.
 func (app *application) sendChatMessage(ctx context.Context, userID, conversationID int64, payload SendMessagePayload) (*store.Message, error) {
 	payload.Content = strings.TrimSpace(payload.Content)
-	if err := Validate.Struct(payload); err != nil {
+	if payload.Content == "" {
+		return nil, errEmptyMessage
+	}
+	if err := checkMessageText(payload.Content, payload.ClientID); err != nil {
 		return nil, err
 	}
-	if strings.ContainsRune(payload.Content+payload.ClientID, 0) {
-		return nil, errBadText // PostgreSQL can't save this character
-	}
-
-	if allow, _ := app.messageLimiter.Allow(strconv.FormatInt(userID, 10)); !allow {
-		return nil, errTooManyMessages
-	}
-
-	enabled, err := app.store.Admin.IsFeatureEnabled(ctx, "messages")
-	if err != nil {
+	if err := app.checkCanSend(ctx, userID); err != nil {
 		return nil, err
-	}
-	if !enabled {
-		return nil, errMessagesOff
 	}
 
 	message := &store.Message{
@@ -183,20 +177,60 @@ func (app *application) sendChatMessage(ctx context.Context, userID, conversatio
 		Content:        payload.Content,
 		ClientID:       payload.ClientID,
 	}
+	if err := app.saveAndDeliver(ctx, message); err != nil {
+		return nil, err
+	}
+
+	return message, nil
+}
+
+// checkMessageText checks the text of a message. It can be empty when there is a file.
+func checkMessageText(content, clientID string) error {
+	switch text := content + clientID; {
+	case strings.ContainsRune(text, 0) || !utf8.ValidString(text):
+		return errBadText // PostgreSQL can't save these characters
+	case utf8.RuneCountInString(content) > 2000:
+		return errLongMessage
+	case utf8.RuneCountInString(clientID) > 64:
+		return errLongClientID
+	}
+
+	return nil
+}
+
+// checkCanSend stops people sending too fast, or while messages are turned off.
+func (app *application) checkCanSend(ctx context.Context, userID int64) error {
+	if allow, _ := app.messageLimiter.Allow(strconv.FormatInt(userID, 10)); !allow {
+		return errTooManyMessages
+	}
+
+	enabled, err := app.store.Admin.IsFeatureEnabled(ctx, "messages")
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return errMessagesOff
+	}
+
+	return nil
+}
+
+// saveAndDeliver saves the message, then sends it to everyone who is online.
+func (app *application) saveAndDeliver(ctx context.Context, message *store.Message) error {
 	recipients, err := app.store.Conversations.SendMessage(ctx, message)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	// The sender's devices get the client_id, so the app can match it to the
 	// message it is already showing. The other person doesn't need it.
-	app.chatHub.SendTo(ChatEventOut{Type: eventMessageNew, Message: message}, userID)
+	app.chatHub.SendTo(ChatEventOut{Type: eventMessageNew, Message: message}, message.SenderID)
 
 	forOthers := *message
 	forOthers.ClientID = ""
 	app.chatHub.SendTo(ChatEventOut{Type: eventMessageNew, Message: &forOthers}, recipients...)
 
-	return message, nil
+	return nil
 }
 
 // markChatRead saves how far someone has read, then tells the other person and
@@ -234,15 +268,9 @@ func (app *application) sendTyping(ctx context.Context, userID, conversationID i
 
 // chatError turns an error into a status and a message that are safe to show.
 func (app *application) chatError(err error) (int, string) {
-	var invalid validator.ValidationErrors
-
 	switch {
-	case errors.As(err, &invalid):
-		if invalid[0].Tag() == "required" {
-			return http.StatusBadRequest, "the message is empty"
-		}
-		return http.StatusBadRequest, "the message is too long"
-	case errors.Is(err, errUnknownEvent), errors.Is(err, errBadText):
+	case errors.Is(err, errUnknownEvent), errors.Is(err, errBadText), errors.Is(err, errEmptyMessage),
+		errors.Is(err, errLongMessage), errors.Is(err, errLongClientID):
 		return http.StatusBadRequest, err.Error()
 	case errors.Is(err, store.ErrCannotMessage):
 		return http.StatusForbidden, err.Error()

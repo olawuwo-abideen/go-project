@@ -60,7 +60,7 @@ func (s *FollowerStore) Unfollow(ctx context.Context, followedID, userID int64) 
 // GetFollowers returns the people who follow this user, newest first.
 func (s *FollowerStore) GetFollowers(ctx context.Context, userID, viewerID int64, page Page) ([]Author, error) {
 	query := `
-		SELECT u.id, u.username, u.first_name, u.last_name
+		SELECT u.id, u.username, u.first_name, u.last_name, u.profile_image
 		FROM followers f
 		JOIN users u ON u.id = f.user_id
 		WHERE f.follower_id = $1 AND NOT is_blocked($4, u.id)
@@ -74,7 +74,7 @@ func (s *FollowerStore) GetFollowers(ctx context.Context, userID, viewerID int64
 // GetFollowing returns the people this user follows, newest first.
 func (s *FollowerStore) GetFollowing(ctx context.Context, userID, viewerID int64, page Page) ([]Author, error) {
 	query := `
-		SELECT u.id, u.username, u.first_name, u.last_name
+		SELECT u.id, u.username, u.first_name, u.last_name, u.profile_image
 		FROM followers f
 		JOIN users u ON u.id = f.follower_id
 		WHERE f.user_id = $1 AND NOT is_blocked($4, u.id)

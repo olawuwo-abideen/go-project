@@ -17,6 +17,7 @@ type AdminUser struct {
 	FirstName        string  `json:"firstname"`
 	LastName         string  `json:"lastname"`
 	Bio              string  `json:"bio"`
+	ProfileImage     FileKey `json:"profile_image_url"`
 	Role             string  `json:"role"`
 	Status           string  `json:"status"` // active, unverified, suspended or banned
 	SuspendedUntil   *string `json:"suspended_until"`
@@ -63,7 +64,7 @@ type AccountStatus struct {
 
 const selectAdminUsers = `
 	SELECT * FROM (
-		SELECT u.id, u.uuid, u.username, u.email, u.first_name, u.last_name, u.bio, r.name AS role,
+		SELECT u.id, u.uuid, u.username, u.email, u.first_name, u.last_name, u.bio, u.profile_image, r.name AS role,
 			CASE
 				WHEN u.banned_at IS NOT NULL THEN 'banned'
 				WHEN u.suspended_until > NOW() THEN 'suspended'
@@ -218,7 +219,7 @@ func (s *AdminStore) GetAccountStatus(ctx context.Context, userID int64) (Accoun
 
 func scanAdminUser(rows *sql.Rows, u *AdminUser) error {
 	return rows.Scan(
-		&u.ID, &u.UUID, &u.Username, &u.Email, &u.FirstName, &u.LastName, &u.Bio, &u.Role, &u.Status,
+		&u.ID, &u.UUID, &u.Username, &u.Email, &u.FirstName, &u.LastName, &u.Bio, &u.ProfileImage, &u.Role, &u.Status,
 		&u.SuspendedUntil, &u.BannedAt, &u.ModerationReason, &u.IsPrivate, &u.TwoFactorEnabled, &u.CreatedAt,
 	)
 }

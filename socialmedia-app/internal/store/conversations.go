@@ -25,12 +25,13 @@ type Conversation struct {
 }
 
 type Message struct {
-	ID             int64  `json:"id"`
-	ConversationID int64  `json:"conversation_id"`
-	SenderID       int64  `json:"sender_id"`
-	Content        string `json:"content"`
-	ClientID       string `json:"client_id,omitempty"` // only shown to the sender
-	CreatedAt      string `json:"created_at"`
+	ID             int64       `json:"id"`
+	ConversationID int64       `json:"conversation_id"`
+	SenderID       int64       `json:"sender_id"`
+	Content        string      `json:"content"`
+	Attachment     *Attachment `json:"attachment"`          // null for a normal message
+	ClientID       string      `json:"client_id,omitempty"` // only shown to the sender
+	CreatedAt      string      `json:"created_at"`
 }
 
 type ConversationStore struct {
@@ -40,10 +41,10 @@ type ConversationStore struct {
 // $1 is always the logged-in user. The first join means they must be a member.
 const selectConversations = `
 	SELECT c.id, c.created_at,
-		u.id, u.username, u.first_name, u.last_name,
+		u.id, u.username, u.first_name, u.last_name, u.profile_image,
 		` + canMessage + ` AS can_message,
 		CASE WHEN ` + canMessage + ` THEN other.last_read_message_id ELSE 0 END,
-		last.id, last.sender_id, last.content, last.created_at,
+		last.id, last.sender_id, last.content, last.created_at, last.attachment,
 		(SELECT COUNT(*) FROM messages m
 			WHERE m.conversation_id = c.id AND m.id > me.last_read_message_id AND m.sender_id <> $1)
 	FROM conversations c
@@ -51,7 +52,7 @@ const selectConversations = `
 	LEFT JOIN conversation_members other ON other.conversation_id = c.id AND other.user_id <> $1
 	LEFT JOIN users u ON u.id = other.user_id
 	LEFT JOIN LATERAL (
-		SELECT id, sender_id, content, created_at FROM messages m
+		SELECT id, sender_id, content, created_at, attachment FROM messages m
 		WHERE m.conversation_id = c.id
 		ORDER BY m.id DESC LIMIT 1
 	) last ON true
@@ -141,15 +142,17 @@ func (s *ConversationStore) GetReachableMembers(ctx context.Context, conversatio
 
 func scanConversation(rows *sql.Rows, c *Conversation) error {
 	var (
-		otherID, seenID, lastID, lastSender            sql.NullInt64
-		username, firstName, lastName, content, sentAt sql.NullString
+		otherID, seenID, lastID, lastSender  sql.NullInt64
+		username, firstName, lastName, image sql.NullString
+		content, sentAt                      sql.NullString
+		attachment                           *Attachment
 	)
 
 	err := rows.Scan(
 		&c.ID, &c.CreatedAt,
-		&otherID, &username, &firstName, &lastName,
+		&otherID, &username, &firstName, &lastName, &image,
 		&c.CanMessage, &seenID,
-		&lastID, &lastSender, &content, &sentAt,
+		&lastID, &lastSender, &content, &sentAt, &attachment,
 		&c.UnreadCount,
 	)
 	if err != nil {
@@ -158,7 +161,7 @@ func scanConversation(rows *sql.Rows, c *Conversation) error {
 
 	c.SeenMessageID = seenID.Int64
 	if otherID.Valid {
-		c.User = &Author{ID: otherID.Int64, Username: username.String, FirstName: firstName.String, LastName: lastName.String}
+		c.User = &Author{ID: otherID.Int64, Username: username.String, FirstName: firstName.String, LastName: lastName.String, ProfileImage: FileKey(image.String)}
 	}
 	if lastID.Valid {
 		c.LastMessage = &Message{
@@ -166,6 +169,7 @@ func scanConversation(rows *sql.Rows, c *Conversation) error {
 			ConversationID: c.ID,
 			SenderID:       lastSender.Int64,
 			Content:        content.String,
+			Attachment:     attachment,
 			CreatedAt:      sentAt.String,
 		}
 	}

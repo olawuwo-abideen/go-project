@@ -165,6 +165,9 @@ func (app *application) mount() http.Handler {
 				r.Patch("/", app.checkPostOwnership(app.updatePostHandler))
 				r.Delete("/", app.checkPostOwnership(app.deletePostHandler))
 
+				r.With(app.requireFeature("image_uploads")).Post("/images", app.checkPostOwnership(app.addPostImageHandler))
+				r.Delete("/images/{imageID}", app.checkPostOwnership(app.deletePostImageHandler))
+
 				r.Put("/like", app.likePostHandler)
 				r.Put("/unlike", app.unlikePostHandler)
 				r.Get("/likes", app.getPostLikesHandler)
@@ -259,7 +262,23 @@ func (app *application) mount() http.Handler {
 			r.Get("/{conversationID}", app.getConversationHandler)
 			r.Post("/{conversationID}/messages", app.sendMessageHandler)
 			r.Get("/{conversationID}/messages", app.getMessagesHandler)
+			r.With(app.requireFeature("image_uploads")).Post("/{conversationID}/attachments", app.sendAttachmentHandler)
 			r.Post("/{conversationID}/read", app.markConversationReadHandler)
+		})
+
+		r.Route("/notifications", func(r chi.Router) {
+			r.Use(app.AuthTokenMiddleware)
+
+			r.Get("/", app.getNotificationsHandler)
+			r.Delete("/", app.clearNotificationsHandler)
+			r.Get("/unread-count", app.getUnreadCountHandler)
+			r.Post("/read-all", app.markAllNotificationsReadHandler)
+			r.Get("/preferences", app.getNotificationPreferencesHandler)
+			r.Patch("/preferences", app.updateNotificationPreferencesHandler)
+
+			r.Get("/{notificationID}", app.getNotificationHandler)
+			r.Delete("/{notificationID}", app.deleteNotificationHandler)
+			r.Patch("/{notificationID}/read", app.markNotificationReadHandler)
 		})
 
 		r.Route("/admin", func(r chi.Router) {

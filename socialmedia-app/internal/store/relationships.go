@@ -74,7 +74,7 @@ func (s *RelationshipStore) Unblock(ctx context.Context, blockerID, blockedID in
 // GetBlocked returns the people this user has blocked, newest first.
 func (s *RelationshipStore) GetBlocked(ctx context.Context, userID int64, page Page) ([]Author, error) {
 	query := `
-		SELECT u.id, u.username, u.first_name, u.last_name
+		SELECT u.id, u.username, u.first_name, u.last_name, u.profile_image
 		FROM user_blocks b
 		JOIN users u ON u.id = b.blocked_id
 		WHERE b.blocker_id = $1
@@ -113,7 +113,7 @@ func (s *RelationshipStore) RequestFollow(ctx context.Context, requesterID, targ
 // GetFollowRequests returns the people waiting to follow this user, oldest first.
 func (s *RelationshipStore) GetFollowRequests(ctx context.Context, userID int64, page Page) ([]Author, error) {
 	query := `
-		SELECT u.id, u.username, u.first_name, u.last_name
+		SELECT u.id, u.username, u.first_name, u.last_name, u.profile_image
 		FROM follow_requests fr
 		JOIN users u ON u.id = fr.requester_id
 		WHERE fr.target_id = $1

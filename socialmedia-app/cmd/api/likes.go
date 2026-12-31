@@ -40,6 +40,13 @@ func (app *application) likePostHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	app.notify(r.Context(), store.NewNotification{
+		UserID:  post.UserID,
+		ActorID: user.ID,
+		Type:    store.NotificationPostLike,
+		PostID:  &post.ID,
+	})
+
 	app.sendLikes(w, r, post.ID, user.ID)
 }
 

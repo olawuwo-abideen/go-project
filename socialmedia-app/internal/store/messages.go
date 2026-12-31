@@ -23,10 +23,10 @@ func (s *ConversationStore) SendMessage(ctx context.Context, m *Message) (recipi
 
 		if m.ClientID != "" {
 			query := `
-				SELECT id, content, created_at FROM messages
+				SELECT id, content, attachment, created_at FROM messages
 				WHERE conversation_id = $1 AND sender_id = $2 AND client_id = $3
 			`
-			err := tx.QueryRowContext(ctx, query, m.ConversationID, m.SenderID, m.ClientID).Scan(&m.ID, &m.Content, &m.CreatedAt)
+			err := tx.QueryRowContext(ctx, query, m.ConversationID, m.SenderID, m.ClientID).Scan(&m.ID, &m.Content, &m.Attachment, &m.CreatedAt)
 			if !errors.Is(err, sql.ErrNoRows) {
 				return err // nil if we found it
 			}
@@ -42,11 +42,11 @@ func (s *ConversationStore) SendMessage(ctx context.Context, m *Message) (recipi
 		}
 
 		query := `
-			INSERT INTO messages (conversation_id, sender_id, content, client_id)
-			VALUES ($1, $2, $3, NULLIF($4, ''))
+			INSERT INTO messages (conversation_id, sender_id, content, client_id, attachment)
+			VALUES ($1, $2, $3, NULLIF($4, ''), $5)
 			RETURNING id, created_at
 		`
-		err = tx.QueryRowContext(ctx, query, m.ConversationID, m.SenderID, m.Content, m.ClientID).Scan(&m.ID, &m.CreatedAt)
+		err = tx.QueryRowContext(ctx, query, m.ConversationID, m.SenderID, m.Content, m.ClientID, m.Attachment).Scan(&m.ID, &m.CreatedAt)
 		if err != nil {
 			return err
 		}
@@ -68,7 +68,7 @@ func (s *ConversationStore) SendMessage(ctx context.Context, m *Message) (recipi
 // This is better than an offset for a chat, because new messages would move the pages.
 func (s *ConversationStore) GetMessages(ctx context.Context, conversationID, userID, beforeID int64, limit int) ([]Message, error) {
 	query := `
-		SELECT m.id, m.conversation_id, m.sender_id, m.content, m.created_at,
+		SELECT m.id, m.conversation_id, m.sender_id, m.content, m.attachment, m.created_at,
 			CASE WHEN m.sender_id = $2 THEN COALESCE(m.client_id, '') ELSE '' END
 		FROM messages m
 		JOIN conversation_members me ON me.conversation_id = m.conversation_id AND me.user_id = $2
@@ -78,7 +78,7 @@ func (s *ConversationStore) GetMessages(ctx context.Context, conversationID, use
 	`
 
 	return queryList(ctx, s.db, func(rows *sql.Rows, m *Message) error {
-		return rows.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.Content, &m.CreatedAt, &m.ClientID)
+		return rows.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.Content, &m.Attachment, &m.CreatedAt, &m.ClientID)
 	}, query, conversationID, userID, beforeID, limit)
 }
 

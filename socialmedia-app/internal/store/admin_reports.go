@@ -32,8 +32,8 @@ type ReportFilter struct {
 
 const selectReports = `
 	SELECT r.id, r.type, r.post_id, r.comment_id, r.content, r.reason, r.details, r.status, r.admin_note, r.created_at,
-		target.id, target.username, target.first_name, target.last_name,
-		reporter.id, reporter.username, reporter.first_name, reporter.last_name
+		target.id, target.username, target.first_name, target.last_name, target.profile_image,
+		reporter.id, reporter.username, reporter.first_name, reporter.last_name, reporter.profile_image
 	FROM (
 		SELECT 'user-' || ur.id AS id, 'user' AS type, NULL::bigint AS post_id, NULL::bigint AS comment_id, '' AS content,
 			ur.reason, ur.details, ur.status, ur.admin_note, ur.created_at,
@@ -99,7 +99,7 @@ func (s *AdminStore) UpdateReport(ctx context.Context, reportID, status string, 
 func scanReport(rows *sql.Rows, r *AdminReport) error {
 	return rows.Scan(
 		&r.ID, &r.Type, &r.PostID, &r.CommentID, &r.Content, &r.Reason, &r.Details, &r.Status, &r.AdminNote, &r.CreatedAt,
-		&r.ReportedUser.ID, &r.ReportedUser.Username, &r.ReportedUser.FirstName, &r.ReportedUser.LastName,
-		&r.Reporter.ID, &r.Reporter.Username, &r.Reporter.FirstName, &r.Reporter.LastName,
+		&r.ReportedUser.ID, &r.ReportedUser.Username, &r.ReportedUser.FirstName, &r.ReportedUser.LastName, &r.ReportedUser.ProfileImage,
+		&r.Reporter.ID, &r.Reporter.Username, &r.Reporter.FirstName, &r.Reporter.LastName, &r.Reporter.ProfileImage,
 	)
 }

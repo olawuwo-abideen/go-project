@@ -11,9 +11,10 @@ import (
 const selectFeed = `
 	SELECT
 		p.id, p.user_id, p.title, p.content, p.created_at, p.updated_at, p.version, COALESCE(p.tags, '{}'),
-		u.id, u.username, u.first_name, u.last_name,
+		u.id, u.username, u.first_name, u.last_name, u.profile_image,
 		comments.n, likes.n,
-		EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1)
+		EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
+		` + selectPostImages + `
 	FROM posts p
 	JOIN users u ON u.id = p.user_id
 	CROSS JOIN LATERAL (SELECT COUNT(*) AS n FROM comments c WHERE c.post_id = p.id AND c.removed_at IS NULL) comments
@@ -109,9 +110,11 @@ func (s *PostStore) listFeed(ctx context.Context, query string, viewerID int64, 
 			&p.User.Username,
 			&p.User.FirstName,
 			&p.User.LastName,
+			&p.User.ProfileImage,
 			&p.CommentsCount,
 			&p.LikesCount,
 			&p.LikedByMe,
+			&p.Images,
 		)
 		if err != nil {
 			return nil, err

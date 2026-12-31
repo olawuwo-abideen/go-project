@@ -17,12 +17,13 @@ import (
 
 // The kinds of event that go over the WebSocket.
 const (
-	eventConnected   = "connected"    // server -> app: you're online
-	eventMessageSend = "message.send" // app -> server: send this message
-	eventMessageNew  = "message.new"  // server -> app: a message arrived, or yours was saved
-	eventMessageRead = "message.read" // both ways: everything up to message_id was read
-	eventTyping      = "typing"       // both ways: someone is typing
-	eventError       = "error"        // server -> app: your last event didn't work
+	eventConnected    = "connected"        // server -> app: you're online
+	eventMessageSend  = "message.send"     // app -> server: send this message
+	eventMessageNew   = "message.new"      // server -> app: a message arrived, or yours was saved
+	eventMessageRead  = "message.read"     // both ways: everything up to message_id was read
+	eventTyping       = "typing"           // both ways: someone is typing
+	eventNotification = "notification.new" // server -> app: a like, comment or follow
+	eventError        = "error"            // server -> app: your last event didn't work
 )
 
 const (
@@ -43,13 +44,14 @@ type ChatEventIn struct {
 
 // ChatEventOut is what we send to the app.
 type ChatEventOut struct {
-	Type           string         `json:"type"`
-	ConversationID int64          `json:"conversation_id,omitempty"`
-	UserID         int64          `json:"user_id,omitempty"` // who is typing, or who read it
-	MessageID      int64          `json:"message_id,omitempty"`
-	Message        *store.Message `json:"message,omitempty"`
-	ClientID       string         `json:"client_id,omitempty"` // which message the error is about
-	Error          string         `json:"error,omitempty"`
+	Type           string              `json:"type"`
+	ConversationID int64               `json:"conversation_id,omitempty"`
+	UserID         int64               `json:"user_id,omitempty"` // who is typing, or who read it
+	MessageID      int64               `json:"message_id,omitempty"`
+	Message        *store.Message      `json:"message,omitempty"`
+	Notification   *store.Notification `json:"notification,omitempty"`
+	ClientID       string              `json:"client_id,omitempty"` // which message the error is about
+	Error          string              `json:"error,omitempty"`
 }
 
 type SocketTicketResponse struct {

@@ -9,16 +9,17 @@ import (
 )
 
 type AdminPost struct {
-	ID            int64    `json:"id"`
-	Title         string   `json:"title"`
-	Content       string   `json:"content"`
-	Tags          []string `json:"tags"`
-	User          Author   `json:"user"`
-	LikesCount    int      `json:"likes_count"`
-	CommentsCount int      `json:"comments_count"`
-	RemovedAt     *string  `json:"removed_at"`
-	RemovedReason string   `json:"removed_reason"`
-	CreatedAt     string   `json:"created_at"`
+	ID            int64      `json:"id"`
+	Title         string     `json:"title"`
+	Content       string     `json:"content"`
+	Tags          []string   `json:"tags"`
+	Images        PostImages `json:"images"`
+	User          Author     `json:"user"`
+	LikesCount    int        `json:"likes_count"`
+	CommentsCount int        `json:"comments_count"`
+	RemovedAt     *string    `json:"removed_at"`
+	RemovedReason string     `json:"removed_reason"`
+	CreatedAt     string     `json:"created_at"`
 }
 
 type AdminComment struct {
@@ -44,10 +45,10 @@ type ContentFilter struct {
 // GetPosts returns every post, including private and removed ones, newest first.
 func (s *AdminStore) GetPosts(ctx context.Context, filter ContentFilter, page Page) ([]AdminPost, error) {
 	query := `
-		SELECT p.id, p.title, p.content, COALESCE(p.tags, '{}'), u.id, u.username, u.first_name, u.last_name,
+		SELECT p.id, p.title, p.content, COALESCE(p.tags, '{}'), u.id, u.username, u.first_name, u.last_name, u.profile_image,
 			(SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id),
 			(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id),
-			p.removed_at, p.removed_reason, p.created_at
+			p.removed_at, p.removed_reason, p.created_at, ` + selectPostImages + `
 		FROM posts p
 		JOIN users u ON u.id = p.user_id
 		WHERE ($1::text = '' OR p.title ILIKE '%' || $1 || '%' OR p.content ILIKE '%' || $1 || '%')
@@ -59,8 +60,8 @@ func (s *AdminStore) GetPosts(ctx context.Context, filter ContentFilter, page Pa
 
 	return queryList(ctx, s.db, func(rows *sql.Rows, p *AdminPost) error {
 		return rows.Scan(
-			&p.ID, &p.Title, &p.Content, pq.Array(&p.Tags), &p.User.ID, &p.User.Username, &p.User.FirstName, &p.User.LastName,
-			&p.LikesCount, &p.CommentsCount, &p.RemovedAt, &p.RemovedReason, &p.CreatedAt,
+			&p.ID, &p.Title, &p.Content, pq.Array(&p.Tags), &p.User.ID, &p.User.Username, &p.User.FirstName, &p.User.LastName, &p.User.ProfileImage,
+			&p.LikesCount, &p.CommentsCount, &p.RemovedAt, &p.RemovedReason, &p.CreatedAt, &p.Images,
 		)
 	}, query, filter.Search, filter.Status, filter.UserID, page.Limit, page.Offset)
 }
@@ -68,7 +69,7 @@ func (s *AdminStore) GetPosts(ctx context.Context, filter ContentFilter, page Pa
 // GetComments returns every comment and reply, including removed ones, newest first.
 func (s *AdminStore) GetComments(ctx context.Context, filter ContentFilter, page Page) ([]AdminComment, error) {
 	query := `
-		SELECT c.id, c.post_id, c.parent_id, c.content, u.id, u.username, u.first_name, u.last_name,
+		SELECT c.id, c.post_id, c.parent_id, c.content, u.id, u.username, u.first_name, u.last_name, u.profile_image,
 			(SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id = c.id),
 			(SELECT COUNT(*) FROM comment_reports r WHERE r.comment_id = c.id),
 			c.removed_at, c.removed_reason, c.created_at
@@ -83,7 +84,7 @@ func (s *AdminStore) GetComments(ctx context.Context, filter ContentFilter, page
 
 	return queryList(ctx, s.db, func(rows *sql.Rows, c *AdminComment) error {
 		return rows.Scan(
-			&c.ID, &c.PostID, &c.ParentID, &c.Content, &c.User.ID, &c.User.Username, &c.User.FirstName, &c.User.LastName,
+			&c.ID, &c.PostID, &c.ParentID, &c.Content, &c.User.ID, &c.User.Username, &c.User.FirstName, &c.User.LastName, &c.User.ProfileImage,
 			&c.LikesCount, &c.ReportsCount, &c.RemovedAt, &c.RemovedReason, &c.CreatedAt,
 		)
 	}, query, filter.Search, filter.Status, filter.UserID, page.Limit, page.Offset)

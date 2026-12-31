@@ -159,7 +159,7 @@ func main() {
 			logger.Fatal(err)
 		}
 	} else {
-		logger.Warn("S3_BUCKET is not set, so profile image uploads are off")
+		logger.Warn("S3_BUCKET is not set, so image and file uploads are off")
 	}
 
 	// Authenticator
@@ -200,6 +200,8 @@ func main() {
 	expvar.Publish("goroutines", expvar.Func(func() any {
 		return runtime.NumGoroutine()
 	}))
+
+	app.setUpFileLinks()
 
 	mux := app.mount()
 

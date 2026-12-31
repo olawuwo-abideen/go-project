@@ -24,7 +24,7 @@ type UserReportStore struct {
 }
 
 const selectUserReports = `
-	SELECT r.id, r.reported_user_id, u.id, u.username, u.first_name, u.last_name,
+	SELECT r.id, r.reported_user_id, u.id, u.username, u.first_name, u.last_name, u.profile_image,
 		r.reason, r.details, r.status, r.created_at
 	FROM user_reports r
 	JOIN users u ON u.id = r.reported_user_id
@@ -96,6 +96,7 @@ func (s *UserReportStore) list(ctx context.Context, query string, args ...any) (
 			&r.ReportedUser.Username,
 			&r.ReportedUser.FirstName,
 			&r.ReportedUser.LastName,
+			&r.ReportedUser.ProfileImage,
 			&r.Reason,
 			&r.Details,
 			&r.Status,

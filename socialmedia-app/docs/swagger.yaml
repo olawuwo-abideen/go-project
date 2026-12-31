@@ -409,6 +409,11 @@ definitions:
     - days
     - reason
     type: object
+  main.UnreadCountResponse:
+    properties:
+      unread_count:
+        type: integer
+    type: object
   main.UpdateFeatureFlagPayload:
     properties:
       enabled:
@@ -418,6 +423,18 @@ definitions:
         type: boolean
     required:
     - enabled
+    type: object
+  main.UpdateNotificationPreferencesPayload:
+    properties:
+      comments:
+        example: true
+        type: boolean
+      follows:
+        example: true
+        type: boolean
+      likes:
+        example: false
+        type: boolean
     type: object
   main.UpdatePostPayload:
     properties:
@@ -549,6 +566,10 @@ definitions:
         type: string
       id:
         type: integer
+      images:
+        items:
+          $ref: '#/definitions/store.PostImage'
+        type: array
       likes_count:
         type: integer
       removed_at:
@@ -612,6 +633,8 @@ definitions:
         type: string
       moderation_reason:
         type: string
+      profile_image_url:
+        type: string
       role:
         type: string
       status:
@@ -654,6 +677,8 @@ definitions:
         type: string
       posts_count:
         type: integer
+      profile_image_url:
+        type: string
       removed_comments_count:
         type: integer
       removed_posts_count:
@@ -672,6 +697,21 @@ definitions:
       username:
         type: string
       uuid:
+        type: string
+    type: object
+  store.Attachment:
+    properties:
+      name:
+        example: holiday.jpg
+        type: string
+      size:
+        description: bytes
+        example: 20480
+        type: integer
+      type:
+        example: image/jpeg
+        type: string
+      url:
         type: string
     type: object
   store.AuditLog:
@@ -700,6 +740,8 @@ definitions:
       id:
         type: integer
       lastname:
+        type: string
+      profile_image_url:
         type: string
       username:
         type: string
@@ -806,6 +848,10 @@ definitions:
     type: object
   store.Message:
     properties:
+      attachment:
+        allOf:
+        - $ref: '#/definitions/store.Attachment'
+        description: null for a normal message
       client_id:
         description: only shown to the sender
         type: string
@@ -820,6 +866,43 @@ definitions:
       sender_id:
         type: integer
     type: object
+  store.Notification:
+    properties:
+      actor:
+        allOf:
+        - $ref: '#/definitions/store.Author'
+        description: who did it
+      comment_id:
+        type: integer
+      created_at:
+        type: string
+      id:
+        type: integer
+      is_read:
+        type: boolean
+      message:
+        example: mary liked your post
+        type: string
+      post_id:
+        type: integer
+      preview:
+        description: the start of the comment, or the post's title
+        type: string
+      type:
+        example: post_like
+        type: string
+    type: object
+  store.NotificationPreferences:
+    properties:
+      comments:
+        description: comments and replies
+        type: boolean
+      follows:
+        description: new followers, and follow requests
+        type: boolean
+      likes:
+        type: boolean
+    type: object
   store.Post:
     properties:
       comments:
@@ -832,6 +915,10 @@ definitions:
         type: string
       id:
         type: integer
+      images:
+        items:
+          $ref: '#/definitions/store.PostImage'
+        type: array
       liked_by_me:
         type: boolean
       likes_count:
@@ -851,6 +938,13 @@ definitions:
       version:
         type: integer
     type: object
+  store.PostImage:
+    properties:
+      id:
+        type: integer
+      url:
+        type: string
+    type: object
   store.PostWithMetadata:
     properties:
       comments:
@@ -865,6 +959,10 @@ definitions:
         type: string
       id:
         type: integer
+      images:
+        items:
+          $ref: '#/definitions/store.PostImage'
+        type: array
       liked_by_me:
         type: boolean
       likes_count:
@@ -2069,6 +2167,64 @@ paths:
       summary: Get one chat
       tags:
       - Chat
+  /conversations/{conversationID}/attachments:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Sends a message with a JPEG, PNG, WebP or PDF of up to 10 MB. The
+        other person gets it live, like any message.
+      parameters:
+      - description: Conversation ID
+        in: path
+        name: conversationID
+        required: true
+        type: integer
+      - description: File
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Text to go with it
+        in: formData
+        name: content
+        type: string
+      - description: Stops the same message being saved twice
+        in: formData
+        name: client_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/store.Message'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "403":
+          description: You can't message this user
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "429":
+          description: Too Many Requests
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+        "503":
+          description: S3 is not set up
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Send a file in a chat
+      tags:
+      - Chat
   /conversations/{conversationID}/messages:
     get:
       description: Newest first. To load older ones, send the ID of the oldest message
@@ -2318,6 +2474,247 @@ paths:
       summary: Healthcheck
       tags:
       - Health
+  /notifications:
+    delete:
+      description: Deletes all of them, read or not
+      responses:
+        "204":
+          description: Cleared
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Clear my notifications
+      tags:
+      - Notifications
+    get:
+      description: Newest first
+      parameters:
+      - description: Only the ones I haven't read
+        in: query
+        name: unread
+        type: boolean
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.Notification'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get my notifications
+      tags:
+      - Notifications
+  /notifications/{notificationID}:
+    delete:
+      description: Only from your own list
+      parameters:
+      - description: Notification ID
+        in: path
+        name: notificationID
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Delete a notification
+      tags:
+      - Notifications
+    get:
+      description: This does not mark it as read
+      parameters:
+      - description: Notification ID
+        in: path
+        name: notificationID
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.Notification'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get one notification
+      tags:
+      - Notifications
+  /notifications/{notificationID}/read:
+    patch:
+      description: Doing it twice is fine
+      parameters:
+      - description: Notification ID
+        in: path
+        name: notificationID
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.Notification'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Mark a notification as read
+      tags:
+      - Notifications
+  /notifications/preferences:
+    get:
+      description: Everything is on until you change it
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.NotificationPreferences'
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get my notification settings
+      tags:
+      - Notifications
+    patch:
+      consumes:
+      - application/json
+      description: Changes only the fields you send. Turning one off stops new notifications
+        and keeps the old ones.
+      parameters:
+      - description: Settings to change
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.UpdateNotificationPreferencesPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.NotificationPreferences'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Update my notification settings
+      tags:
+      - Notifications
+  /notifications/read-all:
+    post:
+      description: Sets the unread count to 0
+      responses:
+        "204":
+          description: Done
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Mark all notifications as read
+      tags:
+      - Notifications
+  /notifications/unread-count:
+    get:
+      description: The number to show on the bell icon
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.UnreadCountResponse'
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get my unread count
+      tags:
+      - Notifications
   /posts:
     post:
       consumes:
@@ -2981,6 +3378,93 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Unlike a post
+      tags:
+      - Posts
+  /posts/{postID}/images:
+    post:
+      consumes:
+      - multipart/form-data
+      description: A JPEG, PNG or WebP of up to 5 MB. Send one at a time, up to 4
+        for each post.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postID
+        required: true
+        type: integer
+      - description: Image
+        in: formData
+        name: image
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/store.PostImage'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "403":
+          description: Not your post
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "409":
+          description: The post already has 4 images
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+        "503":
+          description: S3 is not set up
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Add an image to my post
+      tags:
+      - Posts
+  /posts/{postID}/images/{imageID}:
+    delete:
+      description: Deletes the file too
+      parameters:
+      - description: Post ID
+        in: path
+        name: postID
+        required: true
+        type: integer
+      - description: Image ID
+        in: path
+        name: imageID
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "403":
+          description: Not your post
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Remove an image from my post
       tags:
       - Posts
   /users/{id}:

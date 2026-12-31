@@ -17,8 +17,10 @@ type Storage struct {
 	Posts interface {
 		GetByID(context.Context, int64) (*Post, error)
 		Create(context.Context, *Post) error
-		Delete(context.Context, int64) error
+		Delete(ctx context.Context, postID int64) (imageKeys []string, err error)
 		Update(context.Context, *Post) error
+		AddImage(ctx context.Context, postID int64, key string) (*PostImage, error)
+		DeleteImage(ctx context.Context, postID, imageID int64) (key string, err error)
 		GetUserFeed(context.Context, int64, PaginatedFeedQuery) ([]PostWithMetadata, error)
 		GetByUserID(ctx context.Context, userID, viewerID int64, fq PaginatedFeedQuery) ([]PostWithMetadata, error)
 		GetPersonalisedFeed(ctx context.Context, viewerID int64, page Page) ([]PostWithMetadata, error)
@@ -47,7 +49,7 @@ type Storage struct {
 		SetImage(ctx context.Context, userID int64, key string) (oldKey string, err error)
 		SaveDeletionCode(ctx context.Context, userID int64, code string, exp time.Duration) error
 		CancelDeletionCode(ctx context.Context, userID int64) error
-		DeleteAccount(ctx context.Context, userID int64, code string) (imageKey string, err error)
+		DeleteAccount(ctx context.Context, userID int64, code string) (fileKeys []string, err error)
 	}
 	TwoFactor interface {
 		IsEnabled(ctx context.Context, userID int64) (bool, error)
@@ -96,6 +98,18 @@ type Storage struct {
 		Create(ctx context.Context, reporterID, reportedUserID int64, reason, details string) (int64, error)
 		GetByReporter(ctx context.Context, reporterID int64, page Page) ([]UserReport, error)
 		GetByID(ctx context.Context, reportID, reporterID int64) (*UserReport, error)
+	}
+	Notifications interface {
+		Create(ctx context.Context, n NewNotification) (*Notification, error)
+		GetByUser(ctx context.Context, userID int64, unreadOnly bool, page Page) ([]Notification, error)
+		GetByID(ctx context.Context, notificationID, userID int64) (*Notification, error)
+		CountUnread(ctx context.Context, userID int64) (int, error)
+		MarkRead(ctx context.Context, notificationID, userID int64) error
+		MarkAllRead(ctx context.Context, userID int64) error
+		Delete(ctx context.Context, notificationID, userID int64) error
+		DeleteAll(ctx context.Context, userID int64) error
+		GetPreferences(ctx context.Context, userID int64) (NotificationPreferences, error)
+		UpdatePreferences(ctx context.Context, userID int64, update NotificationPreferencesUpdate) (NotificationPreferences, error)
 	}
 	Conversations interface {
 		OpenDirect(ctx context.Context, userID, otherID int64) (conversationID int64, created bool, err error)
@@ -155,6 +169,7 @@ func NewStorage(db *sql.DB) Storage {
 		Relationships: &RelationshipStore{db},
 		UserReports:   &UserReportStore{db},
 		Conversations: &ConversationStore{db},
+		Notifications: &NotificationStore{db},
 		Admin:         &AdminStore{db},
 		Roles:         &RoleStore{db},
 	}

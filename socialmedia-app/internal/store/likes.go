@@ -53,7 +53,7 @@ func (s *LikeStore) Get(ctx context.Context, postID, userID int64) (count int, l
 // GetUsers returns the people who liked a post, newest like first.
 func (s *LikeStore) GetUsers(ctx context.Context, postID, viewerID int64, page Page) ([]Author, error) {
 	query := `
-		SELECT u.id, u.username, u.first_name, u.last_name
+		SELECT u.id, u.username, u.first_name, u.last_name, u.profile_image
 		FROM post_likes l
 		JOIN users u ON u.id = l.user_id
 		WHERE l.post_id = $1 AND NOT is_blocked($4, u.id)

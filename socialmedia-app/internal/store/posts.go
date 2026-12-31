@@ -9,26 +9,28 @@ import (
 )
 
 type Post struct {
-	ID         int64     `json:"id"`
-	Content    string    `json:"content"`
-	Title      string    `json:"title"`
-	UserID     int64     `json:"user_id"`
-	Tags       []string  `json:"tags"`
-	CreatedAt  string    `json:"created_at"`
-	UpdatedAt  string    `json:"updated_at"`
-	Version    int       `json:"version"`
-	Comments   []Comment `json:"comments"`
-	User       Author    `json:"user"`
-	LikesCount int       `json:"likes_count"`
-	LikedByMe  bool      `json:"liked_by_me"`
+	ID         int64      `json:"id"`
+	Content    string     `json:"content"`
+	Title      string     `json:"title"`
+	UserID     int64      `json:"user_id"`
+	Tags       []string   `json:"tags"`
+	Images     PostImages `json:"images"`
+	CreatedAt  string     `json:"created_at"`
+	UpdatedAt  string     `json:"updated_at"`
+	Version    int        `json:"version"`
+	Comments   []Comment  `json:"comments"`
+	User       Author     `json:"user"`
+	LikesCount int        `json:"likes_count"`
+	LikedByMe  bool       `json:"liked_by_me"`
 }
 
 // Author is the small, public part of a user that is shown on posts and comments.
 type Author struct {
-	ID        int64  `json:"id"`
-	Username  string `json:"username"`
-	FirstName string `json:"firstname"`
-	LastName  string `json:"lastname"`
+	ID           int64   `json:"id"`
+	Username     string  `json:"username"`
+	FirstName    string  `json:"firstname"`
+	LastName     string  `json:"lastname"`
+	ProfileImage FileKey `json:"profile_image_url"`
 }
 
 type PostWithMetadata struct {
@@ -44,10 +46,11 @@ func (s *PostStore) GetUserFeed(ctx context.Context, userID int64, fq PaginatedF
 	query := `
 		SELECT 
 			p.id, p.user_id, p.title, p.content, p.created_at, p.updated_at, p.version, COALESCE(p.tags, '{}'),
-			u.id, u.username, u.first_name, u.last_name,
+			u.id, u.username, u.first_name, u.last_name, u.profile_image,
 			COUNT(c.id) AS comments_count,
 			(SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes_count,
-			EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS liked_by_me
+			EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS liked_by_me,
+			` + selectPostImages + `
 		FROM posts p
 		LEFT JOIN comments c ON c.post_id = p.id AND c.removed_at IS NULL
 		JOIN users u ON u.id = p.user_id
@@ -88,9 +91,11 @@ func (s *PostStore) GetUserFeed(ctx context.Context, userID int64, fq PaginatedF
 			&p.User.Username,
 			&p.User.FirstName,
 			&p.User.LastName,
+			&p.User.ProfileImage,
 			&p.CommentsCount,
 			&p.LikesCount,
 			&p.LikedByMe,
+			&p.Images,
 		)
 		if err != nil {
 			return nil, err
@@ -137,7 +142,8 @@ func (s *PostStore) Create(ctx context.Context, post *Post) error {
 func (s *PostStore) GetByID(ctx context.Context, id int64) (*Post, error) {
 	query := `
 		SELECT p.id, p.user_id, p.title, p.content, p.created_at, p.updated_at, COALESCE(p.tags, '{}'), p.version,
-			u.id, u.username, u.first_name, u.last_name
+			u.id, u.username, u.first_name, u.last_name, u.profile_image,
+			` + selectPostImages + `
 		FROM posts p
 		JOIN users u ON u.id = p.user_id
 		WHERE p.id = $1 AND p.removed_at IS NULL
@@ -160,6 +166,8 @@ func (s *PostStore) GetByID(ctx context.Context, id int64) (*Post, error) {
 		&post.User.Username,
 		&post.User.FirstName,
 		&post.User.LastName,
+		&post.User.ProfileImage,
+		&post.Images,
 	)
 	if err != nil {
 		switch {
@@ -173,33 +181,30 @@ func (s *PostStore) GetByID(ctx context.Context, id int64) (*Post, error) {
 	return &post, nil
 }
 
-func (s *PostStore) Delete(ctx context.Context, postID int64) error {
-	// Delete the comments too, so none are left behind
-	query := `
-		WITH deleted_comments AS (
-			DELETE FROM comments WHERE post_id = $1
-		)
-		DELETE FROM posts WHERE id = $1
-	`
-
+// Delete returns the keys of the post's images, so the files can be deleted from S3.
+func (s *PostStore) Delete(ctx context.Context, postID int64) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
 
-	res, err := s.db.ExecContext(ctx, query, postID)
-	if err != nil {
+	var imageKeys []string
+	err := withTx(s.db, ctx, func(tx *sql.Tx) error {
+		// Nobody can add an image while we do this
+		if err := lockPost(ctx, tx, postID); err != nil {
+			return err
+		}
+
+		var err error
+		imageKeys, err = queryKeys(ctx, tx, `SELECT image_key FROM post_images WHERE post_id = $1`, postID)
+		if err != nil {
+			return err
+		}
+
+		// Its comments, likes and images go too (ON DELETE CASCADE)
+		_, err = tx.ExecContext(ctx, `DELETE FROM posts WHERE id = $1`, postID)
 		return err
-	}
+	})
 
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if rows == 0 {
-		return ErrNotFound
-	}
-
-	return nil
+	return imageKeys, err
 }
 
 func (s *PostStore) Update(ctx context.Context, post *Post) error {
