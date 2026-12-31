@@ -1,11 +1,12 @@
 module github.com/olawuwo-abideen/go-project/socialmedia-app
 
-go 1.22.0
+go 1.26
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.36.3
 	github.com/aws/aws-sdk-go-v2/config v1.29.14
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.79.3
+	github.com/coder/websocket v1.8.17
 	github.com/go-chi/chi/v5 v5.1.0
 	github.com/go-chi/cors v1.2.1
 	github.com/go-redis/redis/v8 v8.11.5

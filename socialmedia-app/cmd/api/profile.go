@@ -278,6 +278,7 @@ func (app *application) confirmAccountDeletionHandler(w http.ResponseWriter, r *
 
 	app.deleteImage(ctx, imageKey)
 	app.clearUserCache(ctx, user.ID)
+	app.chatHub.StopUser(user.ID)
 	app.sendMessage(w, r, "your account has been deleted")
 }
 

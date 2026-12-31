@@ -97,6 +97,15 @@ type Storage struct {
 		GetByReporter(ctx context.Context, reporterID int64, page Page) ([]UserReport, error)
 		GetByID(ctx context.Context, reportID, reporterID int64) (*UserReport, error)
 	}
+	Conversations interface {
+		OpenDirect(ctx context.Context, userID, otherID int64) (conversationID int64, created bool, err error)
+		GetByUser(ctx context.Context, userID int64, page Page) ([]Conversation, error)
+		GetByID(ctx context.Context, conversationID, userID int64) (*Conversation, error)
+		GetReachableMembers(ctx context.Context, conversationID, userID int64) ([]int64, error)
+		SendMessage(ctx context.Context, m *Message) (recipients []int64, err error)
+		GetMessages(ctx context.Context, conversationID, userID, beforeID int64, limit int) ([]Message, error)
+		MarkRead(ctx context.Context, conversationID, userID, messageID int64) error
+	}
 	Admin interface {
 		CreateSession(ctx context.Context, sessionID string, exp time.Duration, entry AuditEntry) error
 		IsSessionValid(ctx context.Context, sessionID, email string) (bool, error)
@@ -145,6 +154,7 @@ func NewStorage(db *sql.DB) Storage {
 		Followers:     &FollowerStore{db},
 		Relationships: &RelationshipStore{db},
 		UserReports:   &UserReportStore{db},
+		Conversations: &ConversationStore{db},
 		Admin:         &AdminStore{db},
 		Roles:         &RoleStore{db},
 	}

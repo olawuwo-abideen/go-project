@@ -96,6 +96,15 @@ definitions:
     required:
     - code
     type: object
+  main.CreateConversationPayload:
+    properties:
+      user_id:
+        example: 2
+        minimum: 1
+        type: integer
+    required:
+    - user_id
+    type: object
   main.CreatePostPayload:
     properties:
       content:
@@ -197,6 +206,15 @@ definitions:
         type: boolean
       two_factor_token:
         type: string
+    type: object
+  main.MarkReadPayload:
+    properties:
+      message_id:
+        example: 90
+        minimum: 1
+        type: integer
+    required:
+    - message_id
     type: object
   main.ProfileResponse:
     properties:
@@ -351,6 +369,30 @@ definitions:
     required:
     - password
     - token
+    type: object
+  main.SendMessagePayload:
+    properties:
+      client_id:
+        description: |-
+          Optional. Your app makes a new one for each message, such as a UUID, and uses
+          the same one if it has to send that message again.
+        example: 0b8f6c1e
+        maxLength: 64
+        type: string
+      content:
+        example: Hi Mary
+        maxLength: 2000
+        type: string
+    required:
+    - content
+    type: object
+  main.SocketTicketResponse:
+    properties:
+      expires_in:
+        description: seconds
+        type: integer
+      ticket:
+        type: string
     type: object
   main.SuspendUserPayload:
     properties:
@@ -686,6 +728,27 @@ definitions:
       user_id:
         type: integer
     type: object
+  store.Conversation:
+    properties:
+      can_message:
+        description: False if one of you blocked the other, or their account is gone
+        type: boolean
+      created_at:
+        type: string
+      id:
+        type: integer
+      last_message:
+        $ref: '#/definitions/store.Message'
+      seen_message_id:
+        description: The other person has read everything up to this message
+        type: integer
+      unread_count:
+        type: integer
+      user:
+        allOf:
+        - $ref: '#/definitions/store.Author'
+        description: The other person. It is null if they deleted their account.
+    type: object
   store.DailyMetrics:
     properties:
       comments:
@@ -740,6 +803,22 @@ definitions:
         type: string
       updated_at:
         type: string
+    type: object
+  store.Message:
+    properties:
+      client_id:
+        description: only shown to the sender
+        type: string
+      content:
+        type: string
+      conversation_id:
+        type: integer
+      created_at:
+        type: string
+      id:
+        type: integer
+      sender_id:
+        type: integer
     type: object
   store.Post:
     properties:
@@ -1878,6 +1957,247 @@ paths:
       summary: Finish logging in with 2FA
       tags:
       - Auth
+  /conversations:
+    get:
+      description: The chat with the latest message is first. Each one has the last
+        message and how many you haven't read.
+      parameters:
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Number to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.Conversation'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: List my chats
+      tags:
+      - Chat
+    post:
+      consumes:
+      - application/json
+      description: If you already have a chat with this person, you get that one back
+        with a 200
+      parameters:
+      - description: Who to chat with
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.CreateConversationPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: You already had this chat
+          schema:
+            $ref: '#/definitions/store.Conversation'
+        "201":
+          description: New chat
+          schema:
+            $ref: '#/definitions/store.Conversation'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+        "503":
+          description: Messages are turned off
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Start a private chat
+      tags:
+      - Chat
+  /conversations/{conversationID}:
+    get:
+      description: Only the people in the chat can see it
+      parameters:
+      - description: Conversation ID
+        in: path
+        name: conversationID
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.Conversation'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get one chat
+      tags:
+      - Chat
+  /conversations/{conversationID}/messages:
+    get:
+      description: Newest first. To load older ones, send the ID of the oldest message
+        you have as "before".
+      parameters:
+      - description: Conversation ID
+        in: path
+        name: conversationID
+        required: true
+        type: integer
+      - description: Only messages older than this message ID
+        in: query
+        name: before
+        type: integer
+      - description: 1 to 20 (default 20)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.Message'
+            type: array
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get messages
+      tags:
+      - Chat
+    post:
+      consumes:
+      - application/json
+      description: Saves the message, then sends it live to the other person if they
+        are online. This does the same as message.send on the WebSocket.
+      parameters:
+      - description: Conversation ID
+        in: path
+        name: conversationID
+        required: true
+        type: integer
+      - description: Message
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.SendMessagePayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/store.Message'
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "403":
+          description: You can't message this user
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "429":
+          description: Too Many Requests
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Send a message
+      tags:
+      - Chat
+  /conversations/{conversationID}/read:
+    post:
+      consumes:
+      - application/json
+      description: Marks everything up to this message as read, and tells the other
+        person
+      parameters:
+      - description: Conversation ID
+        in: path
+        name: conversationID
+        required: true
+        type: integer
+      - description: The newest message you have seen
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/main.MarkReadPayload'
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: Bad Request
+          schema: {}
+        "401":
+          description: Unauthorized
+          schema: {}
+        "404":
+          description: Not Found
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Mark messages as read
+      tags:
+      - Chat
   /feed/latest:
     get:
       description: Everyone's posts, newest first
@@ -3681,6 +4001,46 @@ paths:
       summary: Make my account private or public
       tags:
       - Profile
+  /ws:
+    get:
+      description: 'This is a WebSocket, so it can''t be tried from this page. Use
+        Postman or your app: ws://localhost:8080/v1/ws?ticket=...'
+      parameters:
+      - description: From POST /ws/ticket
+        in: query
+        name: ticket
+        required: true
+        type: string
+      responses:
+        "101":
+          description: Connected
+        "401":
+          description: Unauthorized
+          schema: {}
+      summary: Open the live chat connection
+      tags:
+      - Chat
+  /ws/ticket:
+    post:
+      description: Use it within 30 seconds to open /ws?ticket=... It only works once.
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/main.SocketTicketResponse'
+        "401":
+          description: Unauthorized
+          schema: {}
+        "500":
+          description: Internal Server Error
+          schema: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get a WebSocket ticket
+      tags:
+      - Chat
 securityDefinitions:
   AdminAuth:
     description: 'For the Admin endpoints: "Bearer", a space, then the token from

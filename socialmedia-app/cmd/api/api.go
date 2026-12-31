@@ -17,6 +17,7 @@ import (
 
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/docs" // This is required to generate swagger docs
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/auth"
+	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/chat"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/env"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/images"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/mailer"
@@ -36,6 +37,9 @@ type application struct {
 	rateLimiter       ratelimiter.Limiter
 	images            images.Storage // nil when S3 is not set up
 	adminLoginLimiter ratelimiter.Limiter
+	messageLimiter    ratelimiter.Limiter
+	socketLimiter     ratelimiter.Limiter
+	chatHub           *chat.Hub
 }
 
 type config struct {
@@ -129,7 +133,7 @@ func (app *application) mount() http.Handler {
 	// Set a timeout value on the request context (ctx), that will signal
 	// through ctx.Done() that the request has timed out and further
 	// processing should be stopped.
-	r.Use(middleware.Timeout(60 * time.Second))
+	r.Use(skipForSocket(middleware.Timeout(60 * time.Second)))
 
 	r.Route("/v1", func(r chi.Router) {
 		// Operations
@@ -243,6 +247,21 @@ func (app *application) mount() http.Handler {
 			})
 		})
 
+		// Live chat. The ticket is the login here, so it has no token middleware.
+		r.Get("/ws", app.socketHandler)
+		r.With(app.AuthTokenMiddleware).Post("/ws/ticket", app.createSocketTicketHandler)
+
+		r.Route("/conversations", func(r chi.Router) {
+			r.Use(app.AuthTokenMiddleware)
+
+			r.With(app.requireFeature("messages")).Post("/", app.createConversationHandler)
+			r.Get("/", app.getConversationsHandler)
+			r.Get("/{conversationID}", app.getConversationHandler)
+			r.Post("/{conversationID}/messages", app.sendMessageHandler)
+			r.Get("/{conversationID}/messages", app.getMessagesHandler)
+			r.Post("/{conversationID}/read", app.markConversationReadHandler)
+		})
+
 		r.Route("/admin", func(r chi.Router) {
 			r.Post("/login", app.adminLoginHandler)
 
@@ -307,6 +326,9 @@ func (app *application) run(mux http.Handler) error {
 		ReadTimeout:  time.Second * 10,
 		IdleTimeout:  time.Minute,
 	}
+
+	// Shutdown doesn't know about WebSockets, so we close them ourselves
+	srv.RegisterOnShutdown(app.chatHub.StopAll)
 
 	shutdown := make(chan error)
 

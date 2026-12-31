@@ -45,6 +45,7 @@ func (app *application) logoutHandler(w http.ResponseWriter, r *http.Request) {
 		app.internalServerError(w, r, err)
 		return
 	}
+	app.chatHub.StopSession(getUserFromContext(r).ID, sessionID)
 
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -220,6 +220,7 @@ func (app *application) sendStoppedUser(w http.ResponseWriter, r *http.Request, 
 	}
 
 	app.clearUserCache(r.Context(), userID)
+	app.chatHub.StopUser(userID)
 	app.sendAdminUser(w, r, userID)
 }
 

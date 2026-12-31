@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-redis/redis/v8"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/auth"
+	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/chat"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/db"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/env"
 	"github.com/olawuwo-abideen/go-project/socialmedia-app/internal/images"
@@ -183,6 +184,12 @@ func main() {
 
 		// 10 tries every 15 minutes from one address
 		adminLoginLimiter: ratelimiter.NewFixedWindowLimiter(10, 15*time.Minute),
+
+		// 30 messages every 10 seconds from one user
+		messageLimiter: ratelimiter.NewFixedWindowLimiter(30, 10*time.Second),
+		// and 100 events of any kind, such as typing
+		socketLimiter: ratelimiter.NewFixedWindowLimiter(100, 10*time.Second),
+		chatHub:       chat.NewHub(),
 	}
 
 	// Metrics collected
