@@ -1,6 +1,38 @@
-version: '3.8'
-
 services:
+  # Your Go app, built from the Dockerfile
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file: .env
+    environment:
+      # These replace the values in .env. Inside Docker, each service is
+      # reached by its name, such as db or redis, and not by localhost.
+      DB_ADDR: postgres://admin:adminpassword@db:5432/socialnetwork?sslmode=disable
+      REDIS_ENABLED: "true"
+      REDIS_ADDR: redis:6379
+      REDIS_PW: ""
+      EXTERNAL_URL: localhost:8080
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Creates the tables, then stops
+  migrate:
+    image: migrate/migrate:v4.18.1
+    volumes:
+      - ./cmd/migrate/migrations:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://admin:adminpassword@db:5432/socialnetwork?sslmode=disable
+      - up
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: postgres:16.3
     container_name: postgres-db
@@ -8,37 +40,44 @@ services:
       POSTGRES_DB: socialnetwork
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: adminpassword
-    networks:
-      - backend 
     volumes:
       - db-data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # 5433 on your Mac, because your own PostgreSQL uses 5432
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d socialnetwork -h 127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
 
   redis:
     image: redis:6.2-alpine
-    restart: unless-stopped
     container_name: redis
-    ports:
-      - "6379:6379"
     command: redis-server --save 60 1 --loglevel warning
-
-  redis-commander:
-    container_name: redis-commander
-    hostname: redis-commander
-    image: rediscommander/redis-commander:latest
-    environment:
-    - REDIS_HOST=redis
     ports:
-      - "127.0.0.1:8081:8081"
+      # 6380 on your Mac, because another Redis uses 6379
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # A web page for looking inside Redis: http://localhost:8082
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    platform: linux/amd64 # made for Intel; an Apple silicon Mac can still run it
+    container_name: redis-commander
+    environment:
+      REDIS_HOST: redis
+    ports:
+      - "127.0.0.1:8082:8081"
     depends_on:
       - redis
-    restart:
-      unless-stopped
-  
+    restart: unless-stopped
+
 volumes:
   db-data:
-
-networks:
-  backend:
-    driver: bridge

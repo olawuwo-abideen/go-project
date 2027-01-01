@@ -144,15 +144,11 @@ func (app *application) mount() http.Handler {
 			w.Write([]byte("swagger works"))
 		})
 
-		// docsURL := "http://localhost:8080/swagger/doc.json"
-		// docsURL := fmt.Sprintf("%s/swagger/doc.json", app.config.addr)
-		// r.Get("/swagger/*", httpSwagger.Handler(httpSwagger.URL(docsURL)))
+		// The docs are built into the program, so this also works in Docker, where
+		// there is no docs folder
 		r.Get("/swagger/*", httpSwagger.Handler(
 			httpSwagger.URL("/v1/swagger/doc.json"),
 		))
-		r.Get("/swagger/doc.json", func(w http.ResponseWriter, r *http.Request) {
-			http.ServeFile(w, r, "./docs/swagger.json")
-		})
 
 		r.Route("/posts", func(r chi.Router) {
 			r.Use(app.AuthTokenMiddleware)
